@@ -1,4 +1,4 @@
-"""Reproducible, failure-aware benchmarking. Qrels never enter model factories."""
+"""Reproducible, failure-aware benchmarking of baselines and hybrids. Qrels never enter model factories."""
 from dataclasses import asdict
 from datetime import datetime, timezone
 import csv
@@ -13,19 +13,33 @@ from pathlib import Path
 import time
 import numpy as np
 from config import DEFAULTS
-from src.base_models import TfidfRetriever, BM25Retriever, DenseRetriever
+from src.base_models import TfidfRetriever, BM25Retriever, DenseRetriever, HybridRetriever
 from src.base_models.utils import corpus_fingerprint
 from .metrics import eligible_qrels, evaluate_rankings, validate_cutoffs
 
 log = logging.getLogger(__name__)
-MODEL_NAMES = ("tfidf", "bm25", "dense")
+BASELINE_NAMES = ("tfidf", "bm25", "dense")
+HYBRID_NAMES = ("hybrid_rrf", "hybrid_weighted")
+MODEL_NAMES = BASELINE_NAMES + HYBRID_NAMES
+HYBRID_COMPONENTS = ("bm25", "dense")
 TIMING = ("perf_counter wall time. Initialization includes model loading, index preparation or cache loading; "
           "dataset loading excluded. Query latency includes preprocessing, dense query encoding, exact scoring, "
-          "sorting and result conversion; metric computation excluded. No warmup queries. Retrieval seconds is "
+          "sorting and result conversion; hybrid latency includes both component retrievals and fusion; metric computation excluded. No warmup queries. Retrieval seconds is "
           "the sum of query latencies. Models run sequentially. Cached initialization is explicitly identified.")
 
 
+def build_hybrid(name, lexical, semantic, settings=DEFAULTS):
+    """Fuse two already-built component retrievers; settings come from the dev-split tuning."""
+    method = {"hybrid_rrf": "rrf", "hybrid_weighted": "weighted"}.get(name)
+    if method is None:
+        raise ValueError(f"Unknown hybrid model {name!r}")
+    return HybridRetriever(lexical, semantic, method, alpha=settings.hybrid_alpha, rrf_k=settings.rrf_k,
+                           candidate_k=settings.fusion_candidate_k)
+
+
 def build_retriever(name, corpus, settings=DEFAULTS):
+    if name in HYBRID_NAMES:
+        return build_hybrid(name, *(build_retriever(c, corpus, settings) for c in HYBRID_COMPONENTS), settings)
     if name == "tfidf":
         return TfidfRetriever(corpus, preprocessing=settings.preprocessing)
     if name == "bm25":
@@ -38,12 +52,27 @@ def build_retriever(name, corpus, settings=DEFAULTS):
 
 
 def model_metadata(name, settings):
+    if name in HYBRID_NAMES:
+        method = "rrf" if name == "hybrid_rrf" else "weighted"
+        params = {"method": method, "components": list(HYBRID_COMPONENTS),
+                  "candidate_k_per_component": settings.fusion_candidate_k,
+                  "lexical_candidates": "BM25 hits with score > 0",
+                  "tuned_on": "dev split (outputs/fusion_tuning_dev.json), frozen before test"}
+        params.update({"rrf_k": settings.rrf_k} if method == "rrf" else
+                      {"bm25_weight_alpha": settings.hybrid_alpha, "dense_weight": round(1 - settings.hybrid_alpha, 6),
+                       "normalization": "per-query min-max over each candidate list; missing = 0"})
+        return {"family": "hybrid",
+                "checkpoint": f"rank_bm25.BM25Okapi + {settings.dense_model}",
+                "revision": settings.dense_revision,
+                "preprocessing": {"bm25": asdict(settings.preprocessing), "dense": "title + text, natural language"},
+                "hyperparameters": params}
     if name == "dense":
-        return {"checkpoint": settings.dense_model, "revision": settings.dense_revision,
+        return {"family": "baseline", "checkpoint": settings.dense_model, "revision": settings.dense_revision,
                 "preprocessing": {"text": "title + text, natural language", "normalization": "l2 embeddings"},
                 "hyperparameters": {"batch_size": settings.batch_size, "device": settings.device or "auto",
                                     "similarity": "exact cosine", "dtype": "float32"}}
-    return {"checkpoint": "sklearn.feature_extraction.text.TfidfVectorizer" if name == "tfidf" else "rank_bm25.BM25Okapi",
+    return {"family": "baseline",
+            "checkpoint": "sklearn.feature_extraction.text.TfidfVectorizer" if name == "tfidf" else "rank_bm25.BM25Okapi",
             "preprocessing": asdict(settings.preprocessing),
             "hyperparameters": {"norm": "l2", "smooth_idf": True, "sublinear_tf": False, "dtype": "float32"}
             if name == "tfidf" else {"k1": settings.bm25_k1, "b": settings.bm25_b, "epsilon": settings.bm25_epsilon}}
@@ -78,7 +107,7 @@ def run_baselines(corpus, queries, qrels, *, split="test", dataset="fiqa", model
                   max_queries=None, factory=None):
     ks = validate_cutoffs(k_values)
     if not models or len(set(models)) != len(models) or any(m not in MODEL_NAMES for m in models):
-        raise ValueError("Choose unique model names from tfidf, bm25, dense")
+        raise ValueError(f"Choose unique model names from {', '.join(MODEL_NAMES)}")
     if not corpus:
         raise ValueError("Corpus must not be empty")
     judged, excluded = eligible_qrels(qrels)
@@ -112,16 +141,26 @@ def run_baselines(corpus, queries, qrels, *, split="test", dataset="fiqa", model
                "metrics": None, "initialization_seconds": None, "retrieval_seconds": None,
                "query_latency_mean_ms": None, "query_latency_median_ms": None, "query_latency_p95_ms": None}
         report["models"].append(row)
-        if name not in models or (name == "dense" and skip_dense):
-            row["error"] = "Not requested" if name not in models else "Disabled with --skip-dense"
+        needs_dense = name == "dense" or name in HYBRID_NAMES
+        if name not in models or (needs_dense and skip_dense):
+            row["error"] = ("Not requested" if name not in models else
+                            "Disabled with --skip-dense" if name == "dense" else
+                            "Requires the dense component, disabled with --skip-dense")
             continue
         retriever = None
         started = time.perf_counter()
         try:
             log.info("Initializing %s", name)
-            retriever = factory(name, corpus, settings)
+            if name in HYBRID_NAMES:
+                # Components are built afresh through the same factory, so initialization time
+                # is the honest from-scratch cost and tests can inject a mocked encoder.
+                retriever = build_hybrid(name, *(factory(c, corpus, settings) for c in HYBRID_COMPONENTS),
+                                         settings)
+                row["embedding_cache_hit"] = getattr(retriever.semantic, "cache_hit", False)
+            else:
+                retriever = factory(name, corpus, settings)
+                row["embedding_cache_hit"] = getattr(retriever, "cache_hit", False)
             row["initialization_seconds"] = time.perf_counter() - started
-            row["embedding_cache_hit"] = getattr(retriever, "cache_hit", False)
             if name == "dense":
                 row["resolved_revision"] = getattr(retriever, "resolved_revision", None)
                 row["actual_device"] = getattr(retriever, "device", "unknown")

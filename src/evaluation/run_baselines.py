@@ -1,4 +1,4 @@
-"""Run independent FiQA baselines with a shared evaluated query population."""
+"""Run FiQA baselines and BM25+dense hybrids with a shared evaluated query population."""
 import argparse
 from dataclasses import replace
 import logging

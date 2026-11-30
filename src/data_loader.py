@@ -96,3 +96,17 @@ def load_fiqa(split="test", data_dir=DATA_DIR, download=True):
     qrels = read_qrels(root / "qrels" / f"{split}.tsv", corpus, all_queries)
     queries = {qid: all_queries[qid] for qid in sorted(qrels)}
     return corpus, queries, qrels
+
+
+def load_judgments(split, corpus, data_dir=DATA_DIR):
+    """Evaluation/display path only: queries and qrels of one split, validated against a loaded corpus.
+
+    Used by the Query explorer to show the answer key next to saved benchmark rankings.
+    Its output is never passed to a retriever.
+    """
+    if split not in SPLITS:
+        raise ValueError(f"split must be one of {SPLITS}")
+    root = Path(data_dir) / "fiqa"
+    all_queries = read_records(root / "queries.jsonl")
+    qrels = read_qrels(root / "qrels" / f"{split}.tsv", corpus, all_queries)
+    return {qid: all_queries[qid] for qid in sorted(qrels)}, qrels

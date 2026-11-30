@@ -1,14 +1,37 @@
-"""Exercise the real Streamlit pages offline with a fixture corpus and injected encoder."""
+"""Exercise the real Streamlit pages offline with a fixture corpus and an injected encoder."""
 from streamlit.testing.v1 import AppTest
 import streamlit as st
 from src.base_models import DenseRetriever
+from src.data_loader import load_fiqa
 from src.evaluation.baselines import build_retriever, run_baselines, save_report
 import src.evaluation.baselines as baselines
 
 
-def test_ui_search_comparison_and_dashboard(dataset_dir, corpus, encoder, monkeypatch, tmp_path):
+def _clear():
     st.cache_resource.clear()
     st.cache_data.clear()
+
+
+def _app(dataset_dir, output_dir):
+    app = AppTest.from_file("src/ui/app.py", default_timeout=90).run()
+    assert not app.exception
+    app.sidebar.text_input[0].set_value(str(dataset_dir)).run()
+    app.sidebar.text_input[1].set_value(str(output_dir)).run()
+    return app
+
+
+def _go(app, page):
+    app.sidebar.radio[0].set_value(page).run()
+    assert not app.exception, app.exception
+    return app
+
+
+def _html(app):
+    return " ".join(item.value for item in app.markdown)
+
+
+def test_search_and_comparison_pages(dataset_dir, encoder, monkeypatch, tmp_path):
+    _clear()
     calls = []
 
     def factory(name, docs, settings):
@@ -16,75 +39,109 @@ def test_ui_search_comparison_and_dashboard(dataset_dir, corpus, encoder, monkey
         return DenseRetriever(docs, encoder=encoder) if name == "dense" else build_retriever(name, docs, settings)
 
     monkeypatch.setattr(baselines, "build_retriever", factory)
-    app = AppTest.from_file("src/ui/app.py", default_timeout=60).run()
-    assert not app.exception
-    app.sidebar.text_input[0].set_value(str(dataset_dir)).run()
-    app.sidebar.text_input[1].set_value(str(tmp_path)).run()
+    app = _go(_app(dataset_dir, tmp_path), "Search")
 
-    # --- Search: one selected model only, ranked results rendered.
-    app.text_input[0].set_value("bonds")
-    app.button[0].click().run()
+    # --- One selected model only; ranked results rendered with highlighted query words.
+    app.session_state["search_models"] = "tfidf"
+    app.main.text_input[0].set_value("bonds")
+    app.main.button[0].click().run()
     assert not app.exception and not app.error
-    assert any("Passage 01" in item.value for item in app.markdown)
+    assert "Passage 01" in _html(app) and "<mark>bonds</mark>" in _html(app)
     assert calls == ["tfidf"]
-    app.button[0].click().run()
+    app.main.button[0].click().run()
     assert calls == ["tfidf"]  # st.cache_resource reuses the prepared index across reruns.
 
-    # --- Empty query is refused rather than searched.
-    app.text_input[0].set_value("   ")
-    app.button[0].click().run()
+    # --- Regression: a new question must never sit above the previous question's results.
+    # Committing the text (Enter) re-runs the search, and the results name the question they answer.
+    app.main.text_input[0].set_value("stocks").run()
     assert not app.exception and not app.error
-    assert app.warning
+    assert "“stocks”" in _html(app) and "“bonds”" not in _html(app)
+    first = next(item.value for item in app.markdown if 'class="fs-hit' in item.value)
+    assert "Passage 02" in first
+
+    # --- Empty query is refused rather than searched.
+    app.main.text_input[0].set_value("   ")
+    app.main.button[0].click().run()
+    assert not app.exception and not app.error and app.warning
     assert calls == ["tfidf"]
 
-    # --- Comparison: all three models run independently, no fusion.
-    app.sidebar.radio[0].set_value("Compare models").run()
-    app.text_input[0].set_value("stocks")
-    app.button[0].click().run()
+    # --- A hybrid reuses the cached BM25 and Dense components and shows its score breakdown.
+    app.session_state["search_models"] = "hybrid_weighted"
+    app.main.text_input[0].set_value("bonds")
+    app.main.button[0].click().run()
     assert not app.exception and not app.error
     assert calls == ["tfidf", "bm25", "dense"]
-    assert any("Passage 02" in item.value for item in app.markdown)
+    assert "BM25 #1" in _html(app) and "Dense #1" in _html(app)
 
-    # --- Dataset information reports the real loaded statistics.
-    app.sidebar.radio[0].set_value("Dataset information").run()
+    # --- Comparison: several models side by side plus their agreement; no new index is built.
+    _go(app, "Compare models")
+    app.main.text_input[0].set_value("stocks")
+    app.main.button[0].click().run()
     assert not app.exception and not app.error
+    assert calls == ["tfidf", "bm25", "dense"]
+    assert "Passage 02" in _html(app)
+    assert "Found by every model" in _html(app)
+    assert app.dataframe  # the rank-agreement table
+    _clear()
+
+
+def test_overview_methods_and_dataset_pages(dataset_dir, tmp_path):
+    _clear()
+    app = _app(dataset_dir, tmp_path)
+    # Overview without a report still tells the story, without inventing results.
+    assert "FinSearch" in _html(app) and "Results at a glance" not in _html(app)
+
+    _go(app, "Methods")
+    assert len(app.tabs) == 3 and app.get("latex")
+
+    _go(app, "Dataset information")
+    assert not app.error
     assert app.metric[0].value == "4"
     assert len(app.dataframe) == 1  # the per-split judgment table
+    assert "What a judged example looks like" in _html(app)
+    _clear()
 
-    # --- Dashboard before any benchmark exists: guidance, not fabricated metrics.
-    app.sidebar.radio[0].set_value("Evaluation dashboard").run()
-    assert not app.exception and not app.error
-    assert app.info
+
+def test_dashboard_explorer_and_overview_with_a_report(dataset_dir, encoder, monkeypatch, tmp_path):
+    _clear()
+    app = _go(_app(dataset_dir, tmp_path), "Evaluation dashboard")
+    # Before any benchmark exists: guidance, not fabricated metrics.
+    assert app.info or "No benchmark report" in _html(app)
     assert not app.dataframe
 
-    report = run_baselines(corpus, {"q": "bonds"}, {"q": {"01": 1}},
-                           models=["tfidf"], dataset="synthetic")
-    save_report(report, tmp_path)
-    st.cache_data.clear()
-    app.sidebar.radio[0].set_value("Evaluation dashboard").run()
-    assert not app.exception and not app.error
-    # Metrics at the selected cutoff, the timing table, and the all-cutoffs table.
-    assert len(app.dataframe) == 3
-    # bm25 and dense were not requested, so they are flagged instead of scored zero.
-    assert len(app.warning) == 2
-    assert all("skipped" in item.value for item in app.warning)
-    assert app.metric[0].value == "SYNTHETIC"
-    st.cache_resource.clear()
-    st.cache_data.clear()
+    def factory(name, docs, settings):
+        return DenseRetriever(docs, encoder=encoder) if name == "dense" else build_retriever(name, docs, settings)
+
+    corpus, queries, qrels = load_fiqa("test", dataset_dir, False)
+    save_report(run_baselines(corpus, queries, qrels, models=["tfidf", "bm25", "dense", "hybrid_weighted"],
+                              dataset="synthetic", factory=factory), tmp_path)
+    _clear()
+    _go(app, "Evaluation dashboard")
+    assert not app.error
+    assert "SYNTHETIC" in _html(app)
+    assert len(app.tabs) == 7
+    # hybrid_rrf was not requested, so it is flagged instead of scored zero.
+    assert len(app.warning) == 1 and "skipped" in app.warning[0].value
+    assert len(app.dataframe) >= 4  # metrics, all-cutoffs, significance, timing
+
+    _go(app, "Query explorer")
+    assert not app.error
+    assert "Passage 01" in _html(app) and "Judged relevant" in _html(app)
+    assert "Answer key" in _html(app)
+
+    _go(app, "Overview")
+    assert "Results at a glance" in _html(app)
+    _clear()
 
 
-def test_dashboard_reports_a_smoke_run_as_a_smoke_run(dataset_dir, corpus, encoder, monkeypatch, tmp_path):
+def test_dashboard_reports_a_smoke_run_as_a_smoke_run(dataset_dir, corpus, tmp_path):
     """A query-subset run must never be presented as a full test-set result."""
-    st.cache_resource.clear()
-    st.cache_data.clear()
+    _clear()
     report = run_baselines(corpus, {"q1": "bonds", "q2": "stocks"}, {"q1": {"01": 1}, "q2": {"02": 1}},
                            models=["tfidf"], dataset="synthetic", max_queries=1)
     assert report["mode"] == "smoke-query-subset-full-corpus"
     save_report(report, tmp_path)
-    app = AppTest.from_file("src/ui/app.py", default_timeout=60).run()
-    app.sidebar.text_input[1].set_value(str(tmp_path)).run()
-    app.sidebar.radio[0].set_value("Evaluation dashboard").run()
-    assert not app.exception and not app.error
+    app = _go(_app(dataset_dir, tmp_path), "Evaluation dashboard")
+    assert not app.error
     assert any("not a full test-set result" in item.value for item in app.warning)
-    st.cache_resource.clear()
-    st.cache_data.clear()
+    _clear()

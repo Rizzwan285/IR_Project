@@ -29,6 +29,11 @@ class Settings:
     batch_size: int = 64
     device: str | None = None  # SentenceTransformer auto-selects CUDA/MPS/CPU.
     cache_dir: str = str(ROOT / ".cache" / "embeddings")
+    # Hybrid fusion of BM25 + dense. Chosen on the DEV split only (src/evaluation/tune_fusion.py,
+    # outputs/fusion_tuning_dev.json) and then frozen before the test evaluation.
+    fusion_candidate_k: int = 100  # candidates proposed by each component per query
+    rrf_k: int = 5                 # reciprocal-rank-fusion constant (best of 1..200 on dev; canonical 60 was worse)
+    hybrid_alpha: float = 0.3      # lexical (BM25) weight in weighted fusion (best of 0..1 step 0.05 on dev)
 
 
 DEFAULTS = Settings()

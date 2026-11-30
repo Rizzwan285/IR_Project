@@ -1,5 +1,10 @@
-# Future phases — not implemented
+# Future work — not implemented
 
-The common corpus-only constructor and `retrieve(query, k)` contract can support query likelihood, LSI, pLSI and LDA models. A later service layer could compare or combine independent rankings using weighted fusion or RRF. Learning to Rank and cross-encoder reranking require explicit training/development protocols. Query expansion, relevance feedback and RAG need separate evaluation criteria; answer generation is not part of this system.
+Hybrid fusion (RRF and weighted score fusion of BM25 + Dense) is implemented and evaluated; see `docs/RESULTS.md`. The items below are not.
 
-ANN indexes, compression, WAND and TAAT/DAAT experiments would require separate accuracy/latency benchmarks against the current exact dense baseline. PageRank/HITS would require a justified graph source; FiQA does not supply a citation graph. None of these methods, tuning experiments or placeholders are included in Phase 1.
+- **Reranking.** Dense Recall@100 is 0.71 while nDCG@10 is 0.37–0.39, so a cross-encoder reranking the top-100 fused candidates has substantial headroom. It needs an explicit dev protocol and adds per-query cost.
+- **Domain adaptation.** Fine-tuning the bi-encoder on the FiQA train split (5,500 judged questions, currently unused) is the obvious next experiment; it must keep dev and test untouched.
+- **The 174 test questions no model answers.** No model places a relevant passage in its top-10 for these questions (Query explorer → "Every model misses"). Query expansion, pseudo-relevance feedback or passage splitting for long answers (the encoder truncates at 256 tokens) are candidates.
+- **Classical models.** The common corpus-only constructor and `retrieve(query, k)` contract can support query likelihood with Dirichlet smoothing, LSI, pLSI and LDA.
+- **Efficiency.** ANN indexes (HNSW, IVF) for the dense model, and a compiled inverted index or WAND/MaxScore for BM25, which dominates hybrid latency in the pure-Python `rank_bm25`. Both need accuracy/latency benchmarks against the current exact search.
+- **Answer generation (RAG).** It needs separate evaluation of generated answers; this system returns passages only. PageRank/HITS would need a justified graph source, which FiQA does not supply.

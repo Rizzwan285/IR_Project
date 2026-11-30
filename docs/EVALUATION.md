@@ -2,7 +2,7 @@
 
 All models search the same full corpus and use the same sorted query population for the selected split. No labels are passed into retriever constructors, encoders, indexes or query scoring. The evaluation layer alone consumes qrels. Corpus-only vocabulary/IDF fitting and unsupervised document encoding are part of indexing, not supervised training.
 
-Use `dev` for configuration decisions and `test` for final reporting. Phase 1 uses fixed defaults without training or test-guided tuning. A `--max-queries N` run takes the first N lexicographically sorted evaluable query IDs and keeps the full corpus. Reports and charts explicitly label this deterministic, nonrepresentative smoke sample. There is no implicit corpus subsampling.
+Use `dev` for configuration decisions and `test` for final reporting. No model is trained. The only tuned settings — the RRF constant and the weighted-fusion BM25 weight — are chosen by `python -m src.evaluation.tune_fusion` on saved dev rankings (the script refuses a non-dev report) and frozen in `config.py` before the test run. There is no test-guided tuning. A `--max-queries N` run takes the first N lexicographically sorted evaluable query IDs and keeps the full corpus. Reports and charts explicitly label this deterministic, nonrepresentative smoke sample. There is no implicit corpus subsampling.
 
 ## Metrics
 
@@ -21,11 +21,15 @@ The evaluator supplies strictly decreasing rank-surrogate scores to pytrec_eval,
 
 Malformed/nonbinary qrels raise errors. Queries with empty or all-zero judgments are explicitly excluded and listed in reports; queries without qrels are counted as unjudged and excluded. A missing query text or a qrel pointing outside the corpus is an error. Missing/empty rankings for otherwise evaluable queries contribute zero metrics. A run with no evaluable queries is rejected.
 
+## Statistical significance and agreement
+
+`src/evaluation/analysis.py` compares every pair of successful models with a two-sided paired randomization (sign-flip) test on per-query scores: 10,000 random sign assignments of the per-query differences, p = (count of permuted |mean| ≥ observed |mean| + 1) / (trials + 1), deterministic for a fixed seed. The smallest reportable p-value is therefore about 0.0001. With ten model pairs a Bonferroni threshold (0.05 / 10) is also reported. Wins, ties and losses count queries where one model's per-query score is higher. Top-k agreement is the mean Jaccard overlap of two models' top-k document sets over all evaluated queries. Everything is computed from a saved report; nothing re-runs retrieval.
+
 ## Timing and reproducibility
 
 `time.perf_counter` measures construction separately from calls to `retrieve`. Initialization includes model loading and embedding computation or cache loading, but excludes dataset download/loading. Dense cache hits and resolved revision are recorded. Cold encoding and cached initialization are not equivalent; inspect `embedding_cache_hit` before comparisons.
 
-Each query timer includes preprocessing, embedding generation for dense, exact scoring, sorting and hit conversion. It excludes metric computation and UI decoration. There are no warmup queries. Mean, median and NumPy's interpolated p95 are reported in milliseconds. Retrieval time is the sum of query times in seconds. Models and queries run serially. Timings depend on CPU load, device, thread settings and cache state; they are single-run measurements, not statistical confidence intervals.
+Each query timer includes preprocessing, embedding generation for dense, exact scoring, sorting and hit conversion; for a hybrid it includes both component retrievals and fusion. It excludes metric computation and UI decoration. There are no warmup queries. Mean, median and NumPy's interpolated p95 are reported in milliseconds. Retrieval time is the sum of query times in seconds. Models and queries run serially. Timings depend on CPU load, device, thread settings and cache state; they are single-run measurements, not statistical confidence intervals.
 
 Reports contain dataset, split, full/subset mode, corpus/query/qrel hashes, query IDs, settings, checkpoint/revision, preprocessing, hyperparameters, Python/package/platform/CPU and thread environment details, all six metric families at all cutoffs, timing, status and error details. Per-query metrics, original scores and per-query latencies are included in JSON. CSV has one row per model with flattened macro metrics and serialized configuration fields. Failed/skipped models have null metrics, never invented zeros. A failed requested model gives the CLI a nonzero exit code while still saving successful results.
 
@@ -33,4 +37,4 @@ Default outputs are `outputs/baseline_eval.json`, `outputs/baseline_eval.csv` an
 
 ## Figures
 
-`python -m src.evaluation.visualizations` writes six figures in PNG and SVG: grouped metrics, nDCG by k, precision/recall by k, MAP/MRR by k, nDCG vs end-to-end latency, and initialization time. Labels include split, query count, smoke/full mode, binary/macro definitions and missing-model status. Failed/skipped models are omitted from plotted values and identified in captions. No report means no benchmark plot.
+`python -m src.evaluation.visualizations` writes eight figures in PNG and SVG: grouped metrics, nDCG by k, precision/recall by k, MAP/MRR by k, nDCG vs end-to-end latency, initialization time, the top-10 agreement heatmap, and (when `outputs/fusion_tuning_dev.json` exists) the dev fusion sweep. Labels include split, query count, smoke/full mode, binary/macro definitions and missing-model status. Failed/skipped models are omitted from plotted values and identified in captions. No report means no benchmark plot.

@@ -1,6 +1,8 @@
 import pytest
 from src.base_models import TfidfRetriever
-from src.ui.search_service import SearchService
+from src.base_models import BM25Retriever, DenseRetriever
+from src.evaluation.baselines import build_hybrid
+from src.ui.search_service import SearchService, agreement, highlight, query_terms, term_overlap
 
 
 def test_service(corpus):
@@ -15,3 +17,31 @@ def test_service(corpus):
     assert service.retriever is model
     with pytest.raises(ValueError):
         service.search("bonds", 0)
+
+
+def test_hybrid_results_carry_a_score_breakdown(corpus, encoder):
+    hybrid = build_hybrid("hybrid_weighted", BM25Retriever(corpus), DenseRetriever(corpus, encoder=encoder))
+    response = SearchService(corpus, hybrid, "hybrid_weighted").search("bonds", 3)
+    first = response.results[0]
+    assert first.document_id == "01"
+    assert first.breakdown["lexical_rank"] == 1
+    assert first.breakdown["lexical_contribution"] + first.breakdown["semantic_contribution"] == pytest.approx(first.score)
+
+
+def test_highlight_escapes_html_and_marks_only_content_words():
+    terms = query_terms("What is the <b>tax</b> on $500 bonds?")
+    assert "the" not in terms and {"tax", "bonds", "500"} <= terms
+    marked = highlight("Bonds & <script>x</script> pay tax of $5\nnext", terms)
+    assert "<script>" not in marked and "&lt;script&gt;" in marked
+    assert "<mark>Bonds</mark>" in marked and "<mark>tax</mark>" in marked
+    assert "$" not in marked and "<br>" in marked
+    assert highlight("one two three four", set(), limit=9).endswith("…")
+    assert term_overlap("bonds pay interest", {"bonds", "stocks"}) == 0.5
+
+
+def test_agreement_orders_consensus_first(corpus):
+    service = SearchService(corpus, TfidfRetriever(corpus), "tfidf")
+    a, b = service.search("bonds stocks", 2), service.search("bonds", 1)
+    b.model = "other"
+    rows = agreement([a, b])
+    assert rows[0]["document_id"] == "01" and rows[0]["found_by"] == 2

@@ -1,9 +1,30 @@
+# One fixed light theme. The interface never follows the OS dark-mode setting, so
+# every custom colour in src/ui/theme.py is designed against these exact surfaces.
 [theme]
-primaryColor = "#147D75"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F0F5F7"
-textColor = "#183343"
-font = "sans serif"
+base = "light"
+primaryColor = "#0E7C74"
+backgroundColor = "#F6F8FA"
+secondaryBackgroundColor = "#EDF2F6"
+textColor = "#13293D"
+linkColor = "#0B6E8A"
+borderColor = "#D9E2E9"
+showWidgetBorder = true
+baseRadius = "0.6rem"
+font = "sans-serif"
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#e24d8b"]
+
+[theme.sidebar]
+backgroundColor = "#0C2233"
+secondaryBackgroundColor = "#17364C"
+textColor = "#DCE7EF"
+primaryColor = "#3CC5B5"
+borderColor = "#25465E"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+headless = true
+
+[client]
+toolbarMode = "minimal"

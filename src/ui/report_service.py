@@ -7,9 +7,11 @@ keeps its status and error instead of receiving a zero score.
 import json
 from pathlib import Path
 import pandas as pd
+from src.evaluation import analysis
 from src.evaluation.metrics import FAMILIES
 
-MODEL_LABELS = {"tfidf": "TF-IDF", "bm25": "BM25", "dense": "Dense"}
+MODEL_LABELS = {"tfidf": "TF-IDF", "bm25": "BM25", "dense": "Dense", "hybrid_rrf": "Hybrid RRF",
+                "hybrid_weighted": "Hybrid Weighted"}
 REQUIRED_FIELDS = ("dataset", "split", "documents", "evaluated_queries", "k_values", "models", "mode")
 
 
@@ -126,3 +128,75 @@ def model_cards(report):
              "device": m.get("actual_device"), "dimensions": m.get("embedding_dimensions"),
              "preprocessing": m.get("preprocessing"), "hyperparameters": m.get("hyperparameters")}
             for m in report["models"]]
+
+
+# ----------------------------------------------------------------------------- analysis views
+def headline(report, cutoff=None):
+    """Best model by nDCG@cutoff and relative gains; computed, never hard-coded."""
+    cutoff = cutoff or default_cutoff(report)
+    key = f"nDCG@{cutoff}"
+    scores = {m["model"]: m["metrics"][key] for m in successful_models(report)}
+    if not scores:
+        return None
+    best = max(scores, key=scores.get)
+
+    def gain(over):
+        return (scores[best] / scores[over] - 1) if scores.get(over) else None
+
+    return {"metric": key, "scores": scores, "best": best, "best_score": scores[best],
+            "gain_over": {name: gain(name) for name in scores if name != best}}
+
+
+def significance_table(report, metric="nDCG@10", trials=10_000):
+    """Paired randomization tests between every pair of models, with Bonferroni flags."""
+    rows = analysis.significance_rows(report, metric, trials)
+    if not rows:
+        return pd.DataFrame()
+    pairs = len(rows)
+    frame = pd.DataFrame([{
+        "Comparison": f"{model_label(r['a'])} vs {model_label(r['b'])}",
+        "A": model_label(r["a"]), "B": model_label(r["b"]),
+        f"A {metric}": r["mean_a"], f"B {metric}": r["mean_b"], "Δ (A − B)": r["mean_difference"],
+        "Relative Δ": (r["mean_a"] / r["mean_b"] - 1) if r["mean_b"] else None,
+        "p-value": r["p_value"], "A wins": r["a_wins"], "Ties": r["ties"], "B wins": r["b_wins"],
+        "Significant (p < 0.05)": r["p_value"] < 0.05,
+        f"Bonferroni (p < {0.05 / pairs:.3g})": r["p_value"] < 0.05 / pairs,
+    } for r in rows])
+    return frame
+
+
+def overlap_table(report, k=10):
+    matrix = analysis.overlap_matrix(report, k)
+    frame = pd.DataFrame(matrix).rename(index=model_label, columns=model_label)
+    return frame.loc[frame.columns]
+
+
+def outcomes_table(report, metric="nDCG@10"):
+    frame = pd.DataFrame(analysis.query_outcomes(report, metric))
+    if frame.empty:
+        return frame
+    return frame.set_index("query_id").rename(columns=model_label)
+
+
+def find_fusion_tuning(output_dir, filename="fusion_tuning_dev.json"):
+    for path in (Path(output_dir) / filename, Path(output_dir).parent / filename):
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+    return None
+
+
+def fusion_curves(tuning):
+    """(weighted frame indexed by alpha, rrf frame indexed by k) of dev nDCG@10 and Recall@100."""
+    metric = tuning.get("selection_metric", "nDCG@10")
+    weighted = pd.DataFrame([{"alpha": r["alpha"], metric: r["metrics"][metric],
+                              "Recall@100": r["metrics"].get("Recall@100")} for r in tuning["weighted_grid"]])
+    rrf = pd.DataFrame([{"rrf_k": r["rrf_k"], metric: r["metrics"][metric],
+                         "Recall@100": r["metrics"].get("Recall@100")} for r in tuning["rrf_grid"]])
+    return weighted, rrf
+
+
+def per_query_rankings(report, model, query_id, k=10):
+    for row in successful_models(report):
+        if row["model"] == model:
+            return [(doc, float(score)) for doc, score in (row.get("rankings") or {}).get(query_id, [])[:k]]
+    return []

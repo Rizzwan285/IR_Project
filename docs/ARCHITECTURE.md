@@ -1,6 +1,6 @@
 # Architecture
 
-FinSearch solves ad hoc passage retrieval: given a financial question, rank answer passages from the BEIR FiQA corpus. Retrieval produces document IDs and scores, not generated answers. This standalone implementation uses a shared corpus and three independent baseline models.
+FinSearch solves ad hoc passage retrieval: given a financial question, rank answer passages from the BEIR FiQA corpus. Retrieval produces document IDs and scores, not generated answers. All models share one corpus: three independent baselines and two hybrids that fuse the BM25 and Dense rankings.
 
 ```mermaid
 flowchart TD
@@ -15,9 +15,13 @@ flowchart TD
     S --> T
     S --> M
     S --> D
-    T --> R[Independent ranked lists]
+    T --> R[Ranked lists]
     M --> R
     D --> R
+    M --> F[Hybrid fusion: RRF / weighted min-max]
+    D --> F
+    F --> R
+    DEV[Dev-split sweep] -.->|frozen rrf_k, alpha| F
     R --> UI[Streamlit search and comparison]
     Q --> E[Benchmark query runner]
     E --> T
@@ -34,12 +38,12 @@ flowchart TD
 - `config.py`: frozen settings and preprocessing configuration, the only source of defaults. CLI changes are recorded in each report.
 - `src/data_loader.py`: BEIR download utility, strict raw-file validation, split selection. Explicit parsing is used instead of `GenericDataLoader` to detect duplicate IDs before dictionary insertion and normalize missing titles. `load_corpus` is the UI path and never reads qrels.
 - `src/preprocessing.py`: configurable lexical tokenization, case normalization, stopwords, stemming or noun lemmatization. Dense inputs retain natural language.
-- `src/base_models/`: the retriever contract, shared text extraction and three concrete models. Factories receive only the corpus and settings.
-- `src/evaluation/`: model construction timing, serial query execution, metric calculation, failure records, serialization and figures.
-- `src/ui/search_service.py`: attaches actual title/text to ranked results, outside Streamlit, and times the call. `app.py` caches the corpus and each model using `st.cache_resource`.
+- `src/base_models/`: the retriever contract, shared text extraction, three concrete models and `HybridRetriever` (late fusion of two already-built retrievers). Factories receive only the corpus and settings.
+- `src/evaluation/`: model construction timing, serial query execution, metric calculation, failure records, serialization and figures. `tune_fusion.py` sweeps fusion settings on saved **dev** rankings (it refuses any other split); `analysis.py` computes paired randomization tests, wins/ties/losses and top-k overlap from a saved report.
+- `src/ui/search_service.py`: attaches actual title/text to ranked results, outside Streamlit, times the call, attaches the hybrid score breakdown, and provides escaped query-term highlighting and cross-model agreement. `src/ui/resources.py` caches the corpus, each model and the report with `st.cache_resource`; hybrids reuse the cached BM25 and Dense objects rather than building second copies.
 - `src/ui/report_service.py`: Streamlit-independent reading of saved benchmark reports. Page code never parses report JSON, so every dashboard table is unit-tested offline. Required report fields are validated on load, and models whose status is `failed` or `skipped` are excluded from tables and charts and surfaced with their recorded reason rather than being shown as a zero score.
-- `src/ui/theme.py`: CSS and presentation helpers only. Its model colours match `src/evaluation/visualizations.py`, so the interface and the saved figures agree.
-- `src/ui/app.py`: page layout and rendering. Four pages — search, side-by-side comparison, evaluation dashboard and dataset information — share the cached resources above. A model that fails to initialize is reported in its own column without blocking the others, and interactive results carry an explicit note that a score is not an accuracy measurement.
+- `src/ui/theme.py` and `src/ui/charts.py`: CSS, HTML components and Altair chart builders only. One fixed light theme (`.streamlit/config.toml`, `base = "light"`), so custom colours never depend on the operating system's dark-mode setting. Model colours are a validated, colour-blind-checked categorical palette shared with `src/evaluation/visualizations.py`, so the interface and the saved figures agree.
+- `src/ui/app.py` routes between seven pages in `src/ui/views/`: Overview (project story and computed headline results), Search, Compare models (side-by-side plus agreement), Query explorer (saved benchmark rankings next to the answer key), Evaluation dashboard (quality, cutoffs, significance, agreement, efficiency, dev fusion tuning, provenance), Methods (formulas and settings) and Dataset information. A model that fails to initialize is reported in its own column without blocking the others, and interactive results carry an explicit note that a score is not an accuracy measurement. The Query explorer is the only page that reads qrels, and only to display the answer key next to rankings that were already saved.
 
 Retrievers return `list[tuple[str, float]]`, ordered by decreasing score and then ascending string document ID (lexicographic, not numeric). IDs are sorted once at construction; stable score sorting preserves the tie policy. Empty/whitespace queries return no hits. Lexical queries with no vocabulary overlap also return no hits; valid queries can return zero-score tail documents. Positive integer `k` is required, excluding booleans. At most corpus-size hits are returned. No model holds a second full copy of the corpus.
 
@@ -57,10 +61,20 @@ Default `k1=1.5` controls term-frequency saturation; `b=0.75` controls document-
 
 The cache key hashes the ordered IDs and extracted text plus checkpoint identity, resolved revision, encoder identity, maximum sequence length, library version, normalization and device. Writes use atomic replacement; invalid caches are rebuilt. Injected test encoders need an explicit `cache_identity` to cache on disk. Changing an injected encoder requires changing that identity. The query encoder remains loaded even with a cached corpus. CPU works; SentenceTransformer selects an available device unless explicitly set.
 
+## Hybrids
+
+Each component retrieves its top `fusion_candidate_k = 100` passages; BM25 hits with a non-positive score share no weighted query term and are not candidates.
+
+**Reciprocal rank fusion:** `RRF(d) = Σ_r 1 / (k + rank_r(d))` over the lists containing `d`; only ranks are used. `k = 5` was the best of 1–200 on dev (the textbook 60 scored lower).
+
+**Weighted score fusion:** each list is min-max normalised per query to [0, 1] (a constant list maps to 1), then `score(d) = α · BM25_norm(d) + (1 − α) · Dense_norm(d)`, with a missing document contributing 0 from that list. `α = 0.3` was the best of 0–1 in steps of 0.05 on dev.
+
+Ties are broken by ascending document ID, matching the shared contract. `HybridRetriever.explain()` returns each fused hit's component ranks, raw scores and contributions, which the Search page shows on every hybrid result card. The tuner and the live retriever call the same `fuse()` function; re-fusing the saved test rankings offline reproduces the live hybrid rankings exactly.
+
 ## Reference study
 
 Inspected [Murali47k/DS5603_IR_Project](https://github.com/Murali47k/DS5603_IR_Project) at commit `5f5f952b68e7de929c4ad35a0d37af091a66d336` via a local clone. The web viewer timed out; the source clone was accessible. Read the loader, base-model modules, evaluation pipeline, configuration files, requirements, main/module READMEs and baseline/evaluation/UI tests, and examined UI service, settings, metadata and app architecture. The reference project itself was not executed.
 
-Its useful organization is loader → common retriever interface → benchmark/service → UI. Its SciDocs-specific assumptions do not carry over: test-only splitting, paper/citation metadata, citation-derived ranking, hybrid UI and identical query/document ID filtering. FinSearch uses all FiQA splits, does not derive features from qrels, has no paper metadata or fusion, and retains all legitimate retrieved IDs. The reference exposes four standard metrics; FinSearch additionally implements F1 and truncated MRR, with per-query and macro reporting. Its in-memory dense baseline was used as an architectural reference; FinSearch adds batched float32 encoding and validated persistent cache reuse.
+Its useful organization is loader → common retriever interface → benchmark/service → UI. Its SciDocs-specific assumptions do not carry over: test-only splitting, paper/citation metadata, citation-derived ranking, hybrid UI and identical query/document ID filtering. FinSearch uses all FiQA splits, does not derive features from qrels, has no paper metadata, tunes its fusion on dev rather than test, and retains all legitimate retrieved IDs. The reference exposes four standard metrics; FinSearch additionally implements F1 and truncated MRR, with per-query and macro reporting. Its in-memory dense baseline was used as an architectural reference; FinSearch adds batched float32 encoding and validated persistent cache reuse.
 
 No reference benchmark scores are used. No optimization modules were imported or copied.

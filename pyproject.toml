@@ -1,0 +1,9 @@
+[project]
+name = "finsearch"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+description = "DS5603 FiQA baseline information retrieval project"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

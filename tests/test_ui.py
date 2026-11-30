@@ -4,7 +4,14 @@ import streamlit as st
 from src.base_models import DenseRetriever
 from src.data_loader import load_fiqa
 from src.evaluation.baselines import build_retriever, run_baselines, save_report
+import pytest
 import src.evaluation.baselines as baselines
+
+
+@pytest.fixture(autouse=True)
+def private_mode(monkeypatch):
+    """These tests drive the data/report folder inputs, which public deployments hide."""
+    monkeypatch.delenv("FINSEARCH_PUBLIC", raising=False)
 
 
 def _clear():

@@ -1,0 +1,14 @@
+.git
+.venv
+__pycache__
+.pytest_cache
+data
+tests
+docs
+.cache/*
+!.cache/embeddings
+outputs/*
+!outputs/baseline_eval.json
+!outputs/fusion_tuning_dev.json
+!outputs/dataset_summary.json
+!outputs/figures

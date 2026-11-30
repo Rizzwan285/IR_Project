@@ -10,7 +10,7 @@ DS5603 Information Retrieval project: financial question-to-passage retrieval ov
 ./run_app.sh            # or: .venv/bin/python -m streamlit run src/ui/app.py
 ```
 
-Open **http://localhost:8501**. The app has seven pages: Overview · Search · Compare models · Query explorer · Evaluation dashboard · Methods · Dataset information. See the [presentation guide](docs/PRESENTATION_GUIDE.md) for a demo script, talking points and likely questions.
+Open **http://localhost:8501**. To share it — on your Wi-Fi, with Docker, or as a public Hugging Face Space — see [deployment](docs/DEPLOYMENT.md) (`docker build -t finsearch . && docker run -p 8501:8501 finsearch`). The app has seven pages: Overview · Search · Compare models · Query explorer · Evaluation dashboard · Methods · Dataset information. See the [presentation guide](docs/PRESENTATION_GUIDE.md) for a demo script, talking points and likely questions, [new-laptop setup](docs/NEW_MACHINE_SETUP.md) to run it on another machine after cloning, and [deployment](docs/DEPLOYMENT.md) to publish the app on Hugging Face Spaces.
 
 ## Setup
 

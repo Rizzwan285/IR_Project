@@ -9,3 +9,5 @@ outputs/*
 !outputs/README.md
 !outputs/figures/
 outputs/figures/*
+build/
+finsearch-artifacts.zip

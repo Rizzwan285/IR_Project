@@ -1,4 +1,5 @@
 """Single source of defaults; CLI overrides are serialized with each run."""
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,7 +28,9 @@ class Settings:
     # Immutable checkpoint for reproducibility, override for another model.
     dense_revision: str | None = "c9745ed1d9f207416be6d2e6f8de32d1f16199bf"
     batch_size: int = 64
-    device: str | None = None  # SentenceTransformer auto-selects CUDA/MPS/CPU.
+    # CPU by default: the shipped embedding cache is keyed by device, so auto-selecting MPS (Mac) or CUDA
+    # would silently re-encode the corpus. Override with FINSEARCH_DEVICE=cuda|mps, or "auto".
+    device: str | None = None if os.environ.get("FINSEARCH_DEVICE") == "auto" else os.environ.get("FINSEARCH_DEVICE", "cpu")
     cache_dir: str = str(ROOT / ".cache" / "embeddings")
     # Hybrid fusion of BM25 + dense. Chosen on the DEV split only (src/evaluation/tune_fusion.py,
     # outputs/fusion_tuning_dev.json) and then frozen before the test evaluation.

@@ -7,6 +7,7 @@ src/ui/search_service.py, report parsing in src/ui/report_service.py and src/eva
 Relevance judgments never reach a retriever: they are read only by the evaluator and by the
 Query explorer's answer key.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -38,10 +39,14 @@ with st.sidebar:
                     label_visibility="collapsed")
     theme.sidebar_label("Retrieval models")
     theme.sidebar_models()
-    theme.sidebar_label("Configuration")
-    with st.expander("Data & report folders"):
-        data_dir = st.text_input("Data directory", str(DATA_DIR))
-        output_dir = st.text_input("Benchmark output directory", str(OUTPUT_DIR))
+    if os.environ.get("FINSEARCH_PUBLIC") == "1":
+        # Public deployment: visitors must not be able to point the app at arbitrary server paths.
+        data_dir, output_dir = str(DATA_DIR), str(OUTPUT_DIR)
+    else:
+        theme.sidebar_label("Configuration")
+        with st.expander("Data & report folders"):
+            data_dir = st.text_input("Data directory", str(DATA_DIR))
+            output_dir = st.text_input("Benchmark output directory", str(OUTPUT_DIR))
     st.markdown('<div class="fs-side-note" style="margin-top:1.2rem">Relevance judgments are never used at '
                 'retrieval time. Fusion settings were tuned on the dev split only.</div>', unsafe_allow_html=True)
 

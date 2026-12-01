@@ -26,6 +26,8 @@ def main(argv=None):
     if args.batch_size <= 0 or (args.max_queries is not None and args.max_queries <= 0) or any(k <= 0 for k in args.k_values):
         parser.error("batch size, max queries, and cutoffs must be positive")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    from src.runtime import configure_threads
+    configure_threads()
     revision = args.dense_revision or (DEFAULTS.dense_revision if args.dense_model == DEFAULTS.dense_model else None)
     settings = replace(DEFAULTS, dense_model=args.dense_model, dense_revision=revision,
                        batch_size=args.batch_size, device=args.device, cache_dir=args.cache_dir,

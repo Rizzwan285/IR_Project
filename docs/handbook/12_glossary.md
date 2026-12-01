@@ -5,12 +5,12 @@
 | **Ad-hoc retrieval** | Ranking a fixed collection for arbitrary, previously unseen queries. |
 | **AppTest** | Streamlit's testing framework; runs the real app script headlessly so tests can click and type. |
 | **avgdl** | Average document (passage) length in tokens; 138.48 in FiQA. Used by BM25's length normalisation. |
-| **b (BM25)** | Length-normalisation strength, 0–1; 0.75 here. |
+| **b (BM25)** | Length-normalisation strength, 0 to 1; 0.75 here. |
 | **BEIR** | Benchmarking-IR: a collection of 18 retrieval datasets in one format, used for zero-shot evaluation. |
 | **Bi-encoder** | Neural model that encodes query and passage separately into vectors; enables pre-computing passage vectors. |
 | **BM25 (Okapi BM25)** | Probabilistic lexical ranking function with IDF, term-frequency saturation and length normalisation. |
 | **Bonferroni correction** | Dividing the significance threshold by the number of comparisons (0.05/10 = 0.005) to limit false alarms. |
-| **Candidate (fusion)** | A passage proposed by a component retriever's top-100 list, eligible for fusion. |
+| **Candidate (fusion)** | A passage in a component retriever's top list (200 deep in the final configuration), eligible for fusion. |
 | **Content-addressed cache** | A cache whose key is a hash of everything that determines its content, so stale data cannot be reused. |
 | **Corpus** | The searchable collection; 57,638 FiQA passages. |
 | **Cosine similarity** | Dot product of two vectors divided by their lengths; 1 = same direction. |
@@ -64,7 +64,17 @@
 | **Top-k** | The k highest-scoring passages. |
 | **Truncation (256 word-pieces)** | MiniLM ignores text beyond its maximum input length. |
 | **Vocabulary** | The set of distinct tokens in the corpus; 80,426. |
-| **Vocabulary mismatch** | When a question and its answer express the same idea with different words — the core challenge of FiQA. |
-| **Weighted fusion** | α · normalised BM25 + (1 − α) · normalised Dense; α = 0.3 here. |
+| **Vocabulary mismatch** | When a question and its answer express the same idea with different words, the core challenge of FiQA. |
+| **Weighted fusion** | α · normalised BM25 + (1 − α) · normalised Dense; α = 0.4 here (0.3 in the original version). |
 | **Word-piece** | Sub-word unit used by transformer tokenizers. MiniLM's tokenizer splits *mortgages* → *mortgage* + *##s*, *refinancing* → *ref* + *##ina* + *##nc* + *##ing*, and *Sensex* → *sense* + *##x*. |
 | **Zero-shot** | Using a model on a dataset it was not trained or tuned on; BEIR's evaluation setting. |
+| **Ablation** | An experiment that switches components on and off one at a time to see what each contributes (here: preprocessing steps). |
+| **Bootstrap interval** | Resample the questions with replacement many times; the middle 95% of the recomputed means is a 95% confidence interval. |
+| **Candidate depth** | How many top passages each component passes to fusion (`fusion_candidate_k`). |
+| **Follow-up evaluation** | A test run made after the test set had already been seen once; reported as such. |
+| **Holm correction** | Step-down multiple-comparison correction: sort p-values, multiply the smallest by m, the next by m - 1, and so on. |
+| **Ranking failure** | A judged relevant passage is retrieved within the top 100 but not in the top 10. |
+| **Retrieval (candidate) failure** | No judged relevant passage within the top 100. |
+| **Stemming (Porter)** | Cutting words to a common stem (*investing*, *investment* -> *invest*). The stem need not be a word. |
+| **Lemmatization** | Mapping a word to its dictionary form (*taxes* -> *tax*), using WordNet. |
+

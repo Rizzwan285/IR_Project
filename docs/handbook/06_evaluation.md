@@ -15,7 +15,7 @@ metric is averaged over questions. Because the collection is fixed, the comparis
 
 **What it cannot tell you:** the judgments are incomplete. A passage nobody judged counts as non-relevant even
 if it is actually a good answer. All models are penalised the same way, so *comparisons* stay fair, but the
-absolute numbers underestimate quality — one reason why nDCG@10 ≈ 0.4 is a normal score on FiQA.
+absolute numbers underestimate quality, one reason why nDCG@10 ≈ 0.4 is a normal score on FiQA.
 
 ## 6.2 Notation
 
@@ -24,36 +24,36 @@ else 0; k = cutoff. Ranks beyond the returned list, and unjudged passages, count
 
 ## 6.3 The six metric families
 
-### Precision@k — "how much of the first page is useful?"
+### Precision@k: "how much of the first page is useful?"
 
 $$P@k = \frac{1}{k}\sum_{i=1}^{k}\mathrm{rel}(i)$$
 
 Always divided by k, even if fewer than k results were returned.
 
-### Recall@k — "how much of what exists did we find?"
+### Recall@k: "how much of what exists did we find?"
 
 $$R@k = \frac{1}{R}\sum_{i=1}^{k}\mathrm{rel}(i)$$
 
-### F1@k — balance of the two
+### F1@k: balance of the two
 
 $$F_1@k = \frac{2\,P@k\,R@k}{P@k + R@k}\quad(0\text{ if both are }0)$$
 
 Computed per question and then averaged (so it is *not* the harmonic mean of the averaged P and R).
 
-### MRR@k — "how far down is the first correct answer?"
+### MRR@k: "how far down is the first correct answer?"
 
 $$\mathrm{RR}@k = \frac{1}{\text{rank of the first relevant passage}}\quad(0\text{ if none in the top }k)$$
 
 MRR is the mean of RR over questions. It models a user who stops at the first good answer.
 
-### MAP@k — precision at every relevant hit
+### MAP@k: precision at every relevant hit
 
 $$\mathrm{AP}@k = \frac{1}{R}\sum_{i=1}^{k} P@i\cdot\mathrm{rel}(i)$$
 
 MAP is the mean of AP. The denominator is **all R relevant passages**, not min(R, k), matching trec_eval's
-`map_cut` — so missing relevant passages are penalised.
+`map_cut`, so missing relevant passages are penalised.
 
-### nDCG@k — the headline metric
+### nDCG@k: the headline metric
 
 $$\mathrm{DCG}@k = \sum_{i=1}^{k}\frac{\mathrm{rel}(i)}{\log_2(i+1)},\qquad
 \mathrm{nDCG}@k = \frac{\mathrm{DCG}@k}{\mathrm{IDCG}@k}$$
@@ -80,8 +80,8 @@ Relevant passages: {b, d, e} (R = 3). The model returns [a, b, c, d]; *e* is nev
 - R@4 = 2/3 = **0.667**
 - F1@4 = 2 × 0.5 × 0.667 / (0.5 + 0.667) = **0.571** (= 4/7)
 - RR@4 = 1/2 = **0.5** (first relevant at rank 2); RR@1 = **0**
-- AP@4 = (P@2 + P@4) / 3 = (0.5 + 0.5) / 3 = **0.333** — divided by all 3 relevant, including *e*
-- DCG@4 = 0.631 + 0.431 = 1.062; IDCG@4 = 1 + 0.631 + 0.5 = 2.131 (three relevant at ranks 1–3);
+- AP@4 = (P@2 + P@4) / 3 = (0.5 + 0.5) / 3 = **0.333**, divided by all 3 relevant, including *e*
+- DCG@4 = 0.631 + 0.431 = 1.062; IDCG@4 = 1 + 0.631 + 0.5 = 2.131 (three relevant at ranks 1 to 3);
   nDCG@4 = **0.498**
 
 These exact values are asserted in `tests/test_metrics.py`.
@@ -97,7 +97,7 @@ Test question **#10601** *"Bitcoin Cost Basis Purchases"*, one relevant passage 
 | Dense | 14 | 0 | 0 | 0 | 0 | 0 | **0.000** |
 
 Hybrid: DCG = 1/log2(5) = 0.431; IDCG = 1 (one relevant passage) → nDCG@10 = 0.431. Dense found the passage at
-rank 14, so it scores 0 at k = 10 but nDCG@20 = 1/log2(15) = 0.256 — cutoffs matter.
+rank 14, so it scores 0 at k = 10 but nDCG@20 = 1/log2(15) = 0.256, cutoffs matter.
 
 ## 6.6 Macro-averaging
 
@@ -107,7 +107,7 @@ values are saved in the report, which is what makes significance testing and the
 
 ## 6.7 Implementation details (`src/evaluation/metrics.py`)
 
-- **Precision, Recall, MAP, nDCG** are computed by `pytrec_eval`, the Python binding of `trec_eval` — the
+- **Precision, Recall, MAP, nDCG** are computed by `pytrec_eval`, the Python binding of `trec_eval`, the
   reference implementation used by TREC and by BEIR. Using it avoids subtle formula differences.
 - **F1 and MRR@k** are computed in our code from the same ranked lists (trec_eval does not provide them at
   cutoffs).
@@ -125,23 +125,23 @@ values are saved in the report, which is what makes significance testing and the
 | Split | Questions | What we did with it |
 |---|---:|---|
 | train | 5,500 | Nothing. No model is trained. (Fine-tuning on it is future work.) |
-| dev | 500 | Chose the two fusion settings: RRF k and weighted α |
-| test | 648 | Evaluated once, with frozen settings. Every reported number. |
+| dev | 500 | Chose preprocessing, BM25 k1 and b, RRF k, weighted alpha and candidate depth |
+| test | 648 | Evaluated with frozen settings. Every reported number. |
 
 The reason: if you choose settings by looking at test scores, you are fitting the test set and the reported
 score is optimistically biased. Choosing on dev and confirming on test gives an honest estimate.
 
-The exact sequence followed:
+The original project tuned only the two fusion settings on dev (alpha = 0.3, k = 5) and used BM25's library
+defaults. The presentation branch followed this sequence (details in Chapter 7):
 
-1. Run TF-IDF, BM25, Dense on **dev**, saving top-100 rankings (`outputs/dev/baseline_eval.json`).
-2. `tune_fusion` re-fuses the saved dev rankings for every candidate setting; picks the best by dev nDCG@10
-   (ties → smaller value) → α = 0.3, k = 5 (`outputs/fusion_tuning_dev.json`). It refuses to run on a non-dev
-   report.
-3. Write the chosen values into `config.py`.
-4. Run all five models on **test** once (`outputs/baseline_eval.json`).
+1. Preprocessing ablation on **dev** (six configurations, TF-IDF and BM25).
+2. BM25 k1 x b grid on **dev** with the chosen preprocessing.
+3. RRF k, alpha and candidate depth on **dev**, re-fusing saved dev rankings with the live `fuse()` code.
+4. Write the chosen values into `config.py`.
+5. Run all five models on **test** (`outputs/presentation/baseline_eval.json`).
 
-The three baselines have no tuned parameters at all: BM25 uses the library defaults (k1 = 1.5, b = 0.75) and the
-neural model is used as published.
+The original test results had already been seen when these experiments started, so step 5 is a *follow-up
+evaluation*. The neural model is used as published; nothing is trained.
 
 ## 6.9 Statistical significance: is the difference real?
 
@@ -156,7 +156,7 @@ Comparing model A and model B on metric nDCG@10:
 1. For each question i, compute the difference d<sub>i</sub> = A<sub>i</sub> − B<sub>i</sub> (paired: same
    question for both).
 2. Observed statistic: the mean difference, |mean(d)|.
-3. **Null hypothesis:** A and B are equally good, so for every question it is a coin flip which one did better —
+3. **Null hypothesis:** A and B are equally good, so for every question it is a coin flip which one did better, 
    the sign of each d<sub>i</sub> is arbitrary.
 4. Simulate the null 10,000 times: flip the sign of each d<sub>i</sub> at random and recompute |mean|.
 5. p-value = (number of simulations at least as extreme as observed + 1) / (10,000 + 1).
@@ -167,13 +167,22 @@ by chance. The smallest p this test can report is 1/10,001 ≈ 0.0001.
 ### Multiple comparisons
 
 With 5 models there are 10 pairs. Testing 10 hypotheses at 0.05 raises the chance of at least one false alarm.
-The **Bonferroni** correction tests each pair at 0.05 / 10 = 0.005. In FinSearch every pairwise difference is
-significant even after Bonferroni, except **Dense vs Hybrid RRF** (p = 0.193).
+**Bonferroni** tests each pair at 0.05 / 10 = 0.005. **Holm** (used in the app and reports) is less strict but
+still safe: sort the p-values, multiply the smallest by 10, the next by 9, and so on, never letting an adjusted
+value fall below the previous one. In the final run every pairwise difference is significant after Holm except
+**Dense vs Hybrid RRF** (p = 0.114). Not significant means "cannot be separated with this data", not "equal".
+
+### Confidence intervals
+
+For each model's mean nDCG@10 we also report a **95% percentile bootstrap interval**: resample the 648 questions
+with replacement 10,000 times (seed 0), compute the mean each time, and take the 2.5th and 97.5th percentiles.
+Overlapping intervals of two models do not prove they are equal; the paired test is more sensitive because it
+compares the models on the same questions.
 
 ### Wins, ties and losses
 
-Alongside p, the dashboard counts per-question outcomes. Hybrid Weighted vs Dense: better on **150** questions,
-worse on **110**, tied on **388**. Ties are common because on many questions both models score exactly 0 (no
+Alongside p, the dashboard counts per-question outcomes. Hybrid Weighted vs Dense (final run): better on
+**193** questions, worse on **133**, tied on **322**. Ties are common because on many questions both models score exactly 0 (no
 relevant passage in the top 10) or put the same relevant passage at the same rank.
 
 Implementation: `src/evaluation/analysis.py` (`paired_randomization_test`, fixed seed → reproducible
@@ -182,7 +191,7 @@ p-values).
 ## 6.10 Agreement between models
 
 **Top-k Jaccard overlap**: for one question, |A ∩ B| / |A ∪ B| over the two top-k passage sets; averaged over all
-questions. 1 = identical sets, 0 = nothing in common. For BM25 vs Dense at k = 10 it is **0.095**: the two
+questions. 1 = identical sets, 0 = nothing in common. For BM25 vs Dense at k = 10 it is about **0.1**: the two
 families retrieve almost entirely different passages. This *complementarity* is what makes fusion able to help.
 
 ## 6.11 Measuring cost
@@ -193,11 +202,14 @@ families retrieve almost entirely different passages. This *complementarity* is 
 | Query latency (ms) | Wall time of one `retrieve()` call: tokenization or query encoding, scoring all passages, sorting. For hybrids: both components + fusion. Excludes metric computation. |
 | Mean / median / p95 | Over all 648 test questions. p95 = 95% of questions were at least this fast. |
 | Total retrieval (s) | Sum of all query latencies. |
-| Cached embeddings | Whether Dense loaded its vectors from the cache (true here) — a cold run costs 41 minutes instead. |
+| Cached embeddings | Whether Dense loaded its vectors from the cache (true here), a cold run costs 41 minutes instead. |
 
-Measured with `time.perf_counter`, models run one after another on the same CPU, no warm-up queries. Timings are
-single-run measurements that vary with machine load (an earlier run measured Dense at 72 ms/query instead of
-17 ms); the *ordering* is the robust part.
+The benchmark run itself records single-pass timings without warm-up. The presentation branch adds a dedicated
+benchmark (`presentation_experiments latency`): 20 warm-up queries, then 3 passes over the same 648 test
+questions for every model in one process, reporting mean, median and p95, with model loading, index building
+and the one-time embedding generation reported separately, plus the machine's load average. Timings still vary
+with machine load and hardware; the *ordering* is the robust part, and they describe our implementation, not
+the algorithms in general.
 
 ## 6.12 What every report records (reproducibility)
 

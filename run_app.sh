@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 if [ ! -x .venv/bin/python ]; then
-  echo "Virtual environment not found at .venv — see README.md › Setup." >&2
+  echo "Virtual environment not found at .venv. See README.md, section Setup." >&2
   exit 1
 fi
 # The pinned MiniLM checkpoint is cached after first use; run offline so a flaky network cannot stall startup.

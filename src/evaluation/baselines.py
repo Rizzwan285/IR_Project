@@ -99,7 +99,8 @@ def environment():
                     break
         except OSError:
             pass  # /proc is Linux-specific; platform and package data remain available.
-    return {"python": platform.python_version(), "platform": platform.platform(),
+    from src.runtime import _configured
+    return {"python": platform.python_version(), "thread_limits": _configured, "platform": platform.platform(),
             "processor": platform.processor(), "logical_cpus": os.cpu_count(), "packages": packages,
             "hardware": hardware,
             "thread_environment": {k: os.environ.get(k) for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")}}

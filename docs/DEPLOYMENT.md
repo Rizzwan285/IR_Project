@@ -6,12 +6,13 @@ enough, and it must ship three generated artifacts that Git ignores:
 | Artifact | Size | Why it must ship |
 |---|---|---|
 | `.cache/embeddings/*.npz` | 85 MB | Without it the server re-encodes 57,638 passages at startup (~40 min on CPU) |
-| `outputs/baseline_eval.json` (+ `fusion_tuning_dev.json`, `dataset_summary.json`, `figures/`) | 30 MB | The Evaluation dashboard and Query explorer read them |
+| `outputs/baseline_eval.json` (+ `fusion_tuning_dev.json`, `dataset_summary.json`, `figures/`) | 30 MB | The original run, used for the original versus final comparison |
+| `outputs/presentation/` (without `dev/` and `logs/`) | 32 MB | Final results read by the dashboard, Query explorer and Presentation page |
 | FiQA dataset | 47 MB | Downloaded automatically by the Docker build, so it does not need to ship |
 
 Pick the option that matches who needs to open the app.
 
-## Option 1 — Present from your laptop (simplest, works offline)
+## Option 1: Present from your laptop (simplest, works offline)
 
 ```bash
 ./run_app.sh                                   # http://localhost:8501
@@ -21,7 +22,7 @@ hostname -I                                    # your LAN address → http://<th
 
 If others cannot connect, allow the port: `sudo ufw allow 8501/tcp`.
 
-## Option 2 — Docker on any machine (verified)
+## Option 2: Docker on any machine (verified)
 
 The repository root contains a `Dockerfile` and `.dockerignore`. The image installs CPU-only PyTorch,
 downloads the dataset and the pinned MiniLM checkpoint at build time, copies the embedding cache and
@@ -39,7 +40,7 @@ Run the build from a checkout that has the three artifacts above (this machine d
 another computer without rebuilding: `docker save finsearch | gzip > finsearch.tar.gz`, copy the file, then
 `gunzip -c finsearch.tar.gz | docker load`.
 
-## Option 3 — Public URL on Hugging Face Spaces (free)
+## Option 3: Public URL on Hugging Face Spaces (free)
 
 The free CPU tier (2 vCPU, 16 GB RAM) comfortably fits the app. These steps need your own Hugging Face account
 and were not executed here.
@@ -56,7 +57,8 @@ and were not executed here.
    SRC=~/Documents/Projects/IR_Project
    cp -r $SRC/{Dockerfile,.dockerignore,requirements.txt,config.py,src,.streamlit} .
    mkdir -p .cache outputs && cp -r $SRC/.cache/embeddings .cache/
-   cp -r $SRC/outputs/{baseline_eval.json,fusion_tuning_dev.json,dataset_summary.json,figures} outputs/
+   cp -r $SRC/outputs/{baseline_eval.json,fusion_tuning_dev.json,dataset_summary.json,figures,presentation} outputs/
+   rm -rf outputs/presentation/{dev,logs}
    find . -name __pycache__ -prune -exec rm -rf {} +
    ```
 
@@ -76,16 +78,16 @@ and were not executed here.
 5. Track the large files with LFS, then push:
 
    ```bash
-   git lfs track "*.npz" "*.png" "outputs/baseline_eval.json"
+   git lfs track "*.npz" "*.png" "outputs/baseline_eval.json" "outputs/presentation/baseline_eval.json"
    git add .gitattributes . && git commit -m "Deploy FinSearch" && git push
    ```
 
-6. The Space builds the image (about 5–10 minutes) and then serves it at
+6. The Space builds the image (about 5 to 10 minutes) and then serves it at
    `https://huggingface.co/spaces/<your-username>/<space-name>`. The first search with Dense or a hybrid
    takes a few seconds while the models load; later searches are fast. A free Space sleeps after a period of
    inactivity and takes a minute or two to wake, so open it shortly before you present.
 
-## Option 4 — Any cloud VM or container host
+## Option 4: Any cloud VM or container host
 
 Render, Railway, Fly.io, Google Cloud Run or a plain VM (AWS EC2, GCP, Azure) can run the same image. Choose an
 instance with **at least 2 GB of RAM**, expose port 8501 (or set the `PORT` environment variable the host

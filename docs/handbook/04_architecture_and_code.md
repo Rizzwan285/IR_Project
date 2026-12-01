@@ -38,7 +38,7 @@ IR_Project/
 │   │   ├── base.py            BaseRetriever: the abstract retrieve() contract
 │   │   ├── utils.py           Shared helpers: text extraction, ID sorting, top_k, corpus fingerprint
 │   │   ├── tfidf.py           TfidfRetriever (scikit-learn)
-│   │   ├── bm25.py            BM25Retriever (rank_bm25)
+│   │   ├── bm25.py            BM25Retriever (inverted index, rank_bm25 formula)
 │   │   ├── dense.py           DenseRetriever (sentence-transformers) + content-addressed embedding cache
 │   │   └── hybrid.py          HybridRetriever + pure fusion functions (RRF, min-max, weighted)
 │   │
@@ -62,19 +62,19 @@ IR_Project/
 │           ├── overview.py · search.py · compare.py · explorer.py
 │           └── dashboard.py · methods.py · dataset.py
 │
-├── tests/                     97 offline tests (synthetic corpus, mocked neural encoder)
+├── tests/                     offline tests (synthetic corpus, mocked neural encoder)
 ├── scripts/artifacts.py       Pack/unpack the git-ignored data, cache and reports as one zip
 ├── deploy/huggingface/        Dockerfile, Space card and upload script for Hugging Face Spaces
 ├── docs/                      Specifications + this handbook
 │
-├── data/            (git-ignored)  data/fiqa/ — the dataset
-├── .cache/          (git-ignored)  .cache/embeddings/*.npz — dense passage vectors (85 MB)
+├── data/            (git-ignored)  data/fiqa/: the dataset
+├── .cache/          (git-ignored)  .cache/embeddings/*.npz: dense passage vectors (85 MB)
 └── outputs/         (git-ignored)  reports, tuning sweep, figures
 ```
 
 ## 4.3 The two data flows
 
-### Flow A — a live search in the app
+### Flow A: a live search in the app
 
 ```mermaid
 sequenceDiagram
@@ -96,7 +96,7 @@ sequenceDiagram
 
 No relevance judgment is touched anywhere in this flow (`load_corpus` never reads qrels).
 
-### Flow B — a benchmark run
+### Flow B: a benchmark run
 
 ```mermaid
 flowchart TD
@@ -121,25 +121,29 @@ A frozen dataclass `Settings` holds every default, exposed as `DEFAULTS`:
 
 | Setting | Value | Meaning |
 |---|---|---|
-| `preprocessing` | lowercase, `\b\w+\b`, no stopwords/stemming/lemmas | Lexical tokenizer configuration |
+| `preprocessing` | lowercase, `\b\w+\b`, stopwords removed, Porter stemming (dev ablation; original: neither) | Lexical tokenizer configuration |
 | `k_values` | (1, 3, 5, 10, 20, 100) | Evaluation cutoffs |
-| `bm25_k1`, `bm25_b`, `bm25_epsilon` | 1.5, 0.75, 0.25 | BM25 parameters (library defaults) |
+| `bm25_k1`, `bm25_b`, `bm25_epsilon` | 1.0, 0.5, 0.25 | k1 and b from the dev grid (original: library defaults 1.5, 0.75); epsilon is the library default |
 | `dense_model`, `dense_revision` | all-MiniLM-L6-v2 @ `c9745ed1…` | Exact, immutable model version |
 | `batch_size` | 64 | Passages per encoding batch |
 | `device` | `cpu` (override: env `FINSEARCH_DEVICE=cuda\|mps\|auto`) | CPU by default so the shipped embedding cache is reused on any laptop |
 | `cache_dir` | `.cache/embeddings` | Where passage vectors are stored |
-| `fusion_candidate_k` | 100 | Candidates each component proposes to fusion |
+| `fusion_candidate_k` | 200 | Candidates each component proposes to fusion (dev; original 100) |
 | `rrf_k` | 5 | RRF constant, chosen on dev |
-| `hybrid_alpha` | 0.3 | BM25 weight in weighted fusion, chosen on dev |
+| `hybrid_alpha` | 0.4 | BM25 weight in weighted fusion, chosen on dev (original 0.3) |
 
-Frozen means settings cannot be changed by accident at runtime; CLI overrides create a modified copy with
+`ORIGINAL_SETTINGS` keeps the first project run's values, and `PRESENTATION_DIR` (`outputs/presentation`)
+is where the final results live. Frozen means settings cannot be changed by accident at runtime; CLI overrides create a modified copy with
 `dataclasses.replace`, and the copy is serialized into the report.
 
-### `src/preprocessing.py` — `TextPreprocessor`
+### `src/preprocessing.py`: `TextPreprocessor`
 
 A callable: `TextPreprocessor(config)(text) -> list[str]`. Lowercases, applies the regex, then optionally
 removes scikit-learn's English stopwords, applies the Porter stemmer or the WordNet lemmatizer (mutually
-exclusive; lemmatization checks that the WordNet data is installed and explains how to get it).
+exclusive; lemmatization checks that the WordNet data is installed and explains how to get it). Stems and
+lemmas are memoised per distinct word (the output is identical; the corpus has only about 80,000 distinct
+words but 8 million tokens). `steps(text)` returns every intermediate stage (used by the Presentation page) and
+`normalize_word(word)` gives one word's index form (used for highlighting).
 
 ### `src/base_models/utils.py`
 
@@ -148,7 +152,7 @@ exclusive; lemmatization checks that the WordNet data is installed and explains 
 | `validate_k(k)` | k must be a positive integer (booleans rejected, since `True == 1` in Python) |
 | `validate_query(query, k)` | Validates k; returns False for an empty/whitespace query (→ no hits) |
 | `document_text(doc)` | `title + " " + text` (titles are empty in FiQA, so effectively the text) |
-| `corpus_ids(corpus)` | Sorted list of IDs — every model stores IDs in this order, which defines tie-breaking |
+| `corpus_ids(corpus)` | Sorted list of IDs: every model stores IDs in this order, which defines tie-breaking |
 | `corpus_fingerprint(corpus)` | SHA-256 over sorted (ID, text) pairs: detects any change to the corpus |
 | `top_k(doc_ids, scores, k)` | Stable descending sort of a score vector → top-k (ID, score) pairs; rejects NaN/inf |
 
@@ -159,15 +163,20 @@ Covered formula by formula in [Chapter 5](05_retrieval_models.md). Implementatio
 - **TfidfRetriever:** fits a scikit-learn `TfidfVectorizer` (with the project tokenizer as analyzer, L2 norm,
   float32) once; a query is one sparse vector; scores = sparse matrix × vector. Only one N×1 score vector is
   ever dense.
-- **BM25Retriever:** tokenizes every passage once and builds `rank_bm25.BM25Okapi`; a query with no known
-  term returns no hits (rather than 57,638 zero scores).
+- **BM25Retriever:** tokenizes every passage once and builds an `InvertedBM25` index: for every term a
+  postings list (which passages contain it and how often), its document frequency and IDF, plus each passage's
+  length. A query adds, term by term, exactly the value `rank_bm25.BM25Okapi.get_scores` would add, but only
+  for passages in the term's postings. Scores are bit-identical to `rank_bm25` and a query takes about 2 ms
+  instead of about 106 ms. `engine="rank_bm25"` keeps the original library path. A query with no known term
+  returns no hits. `explain_document()` gives each term's tf, df, IDF and contribution.
 - **DenseRetriever:** loads the pinned SentenceTransformer, encodes the corpus in batches of 64 into one
   float32 matrix (57,638 × 384 ≈ 84 MB), L2-normalises it, and stores it in a **content-addressed cache**
   (§4.5). A query is encoded, normalised and scored with one matrix-vector product.
-- **HybridRetriever:** holds two already-built retrievers, asks each for its top-100, fuses with `fuse()`.
-  `explain()` returns the per-component ranks, scores and contributions shown in the app.
+- **HybridRetriever:** holds two already-built retrievers, asks each for its top `candidate_k` (200), fuses
+  with `fuse()`. `explain()` returns per-component ranks, raw and normalized scores, list minimum and maximum,
+  and contributions, shown in the app's "Why this result?" panel. TF-IDF also has `explain_document()`.
 
-### `src/evaluation/metrics.py` — `evaluate_rankings(qrels, rankings, k_values)`
+### `src/evaluation/metrics.py`: `evaluate_rankings(qrels, rankings, k_values)`
 
 Validates the inputs (binary labels, sorted rankings, no duplicates), computes Precision, Recall, MAP and nDCG
 with `pytrec_eval` (the reference `trec_eval` implementation), computes F1 and MRR from the same lists, and
@@ -187,15 +196,25 @@ returns `(macro_metrics, per_query_metrics, excluded_query_ids)`. Details in Cha
 `MODEL_NAMES = ("tfidf", "bm25", "dense", "hybrid_rrf", "hybrid_weighted")`. Hybrids are built through the
 same factory as the baselines, so tests can inject a fake neural encoder everywhere.
 
+### `src/evaluation/presentation_experiments.py` and `presentation_analysis.py`
+
+The presentation-branch experiments, one subcommand each: `equivalence` (inverted BM25 against rank_bm25),
+`ablation` (preprocessing), `bm25-grid` (k1 x b), `fusion` (RRF k, alpha, candidate depth), `latency` (warmup,
+repeated passes) and `analysis` (bootstrap intervals, Holm, error analysis, verified demo questions,
+presentation illustrations). All tuning steps read only dev judgments. Outputs go to `outputs/presentation/`.
+See Chapter 7.
+
 ### `src/evaluation/tune_fusion.py`
 
-Reads the **dev** report's saved BM25 and Dense top-100 rankings, re-fuses them offline for every candidate
+The original tuner, kept to reproduce `outputs/fusion_tuning_dev.json` with the original settings. Reads the
+**dev** report's saved BM25 and Dense top-100 rankings, re-fuses them offline for every candidate
 setting (21 α values, 11 RRF constants), evaluates each on dev, picks the best by nDCG@10 and writes
 `outputs/fusion_tuning_dev.json`. It refuses any report whose split is not `dev`.
 
 ### `src/evaluation/analysis.py`
 
-Pure functions over a saved report: `paired_randomization_test`, `significance_rows` (every model pair),
+Pure functions over a saved report: `paired_randomization_test`, `holm_adjust`, `bootstrap_ci`,
+`significance_rows` (every model pair),
 `overlap_matrix` (mean top-k Jaccard), `query_outcomes` (per-question scores for the explorer filters).
 
 ### `src/evaluation/visualizations.py`
@@ -205,17 +224,17 @@ precision/recall by k, MAP/MRR by k, quality vs latency, initialization time, th
 fusion sweep. Each figure carries a caption with split, query count and mode, so a smoke run can never be
 mistaken for a test result.
 
-### `src/ui/` — the application
+### `src/ui/`: the application
 
 | Module | Role |
 |---|---|
-| `app.py` | `st.set_page_config`, injects CSS, builds the sidebar (brand, navigation radio, model legend, and — unless `FINSEARCH_PUBLIC=1` — the data/report folder inputs), then calls the selected page's `render(data_dir, output_dir)` |
+| `app.py` | `st.set_page_config`, injects CSS, builds the sidebar (brand, navigation radio, model legend, and, unless `FINSEARCH_PUBLIC=1`, the data/report folder inputs), then calls the selected page's `render(data_dir, output_dir)` |
 | `resources.py` | Every expensive object is cached: `corpus()`, `retriever(name)`, `report()` with `st.cache_resource` (built once per server, shared across reruns and users, never copied); `significance()`, `overlap()`, `outcomes()`, `tuning()`, `summary()` with `st.cache_data`. Hybrids are built from the cached BM25 and Dense objects, so no index exists twice. The report cache key includes the file's modification time, so a re-run benchmark is picked up automatically. |
 | `search_service.py` | `SearchService.search()` times the call and attaches passage text and, for hybrids, the score breakdown. `query_terms`, `highlight` (HTML-escaped, `<mark>` around matched words), `term_overlap`, `agreement` (rank of each passage in each model's list). |
 | `report_service.py` | Report → pandas tables: `metrics_table`, `curve_table`, `timing_table`, `full_metrics_table`, `significance_table`, `overlap_table`, `outcomes_table`, `fusion_curves`, `headline`, provenance. Validates required fields. |
 | `theme.py` | Palette, CSS, and HTML components: hero, KPI tiles, cards, notes, model headings, result cards, the segmented-control radio, example chips |
 | `charts.py` | Altair builders: grouped bars, ranked bars, cutoff lines, heatmap, quality-vs-latency scatter, tuning curve, win/tie/loss bars |
-| `views/*.py` | The seven pages (Chapter 8) |
+| `views/*.py` | The eight pages, including `presentation.py` (Chapter 8) |
 
 ## 4.5 The dense embedding cache in detail
 
@@ -241,7 +260,7 @@ same cache then works on every laptop.
 |---|---|
 | All retrievers and factories | **Never** |
 | Search and Compare pages | **Never** (`load_corpus` only) |
-| Evaluator (`metrics.py`, `run_baselines`) | Yes — that is its job |
+| Evaluator (`metrics.py`, `run_baselines`) | Yes: that is its job |
 | Tuning script | Dev qrels only |
 | Query explorer | Yes, to *display* the answer key next to rankings that were already saved |
 | Dataset page | Yes, to show split statistics and one example |

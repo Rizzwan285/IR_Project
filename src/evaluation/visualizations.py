@@ -123,7 +123,7 @@ def create_figures(report, output_dir, cutoff=None, tuning=None):
                        label=f"chosen: {chosen}")
             if key == "rrf_k":
                 ax.set_xscale("log")
-            ax.set(xlabel=title, ylabel=f"dev {metric}", title=f"{title} — dev split")
+            ax.set(xlabel=title, ylabel=f"dev {metric}", title=f"{title}, dev split")
             ax.grid(alpha=0.2)
             ax.legend(fontsize=9)
         fig.text(0.5, 0.015, f"Tuned on {tuning['split']} ({tuning['evaluated_queries']} queries); "

@@ -19,7 +19,11 @@ RUNTIME = [  # git-ignored files the running app reads
     "data/fiqa/corpus.jsonl", "data/fiqa/queries.jsonl", "data/fiqa/qrels",
     ".cache/embeddings",
     "outputs/baseline_eval.json", "outputs/fusion_tuning_dev.json", "outputs/dataset_summary.json",
-    "outputs/figures",
+    "outputs/figures", "outputs/presentation/baseline_eval.json", "outputs/presentation/analysis_test.json",
+    "outputs/presentation/illustrations.json", "outputs/presentation/bm25_grid_dev.json",
+    "outputs/presentation/fusion_tuning_dev.json", "outputs/presentation/latency_test.json",
+    "outputs/presentation/preprocessing_ablation_dev_k1_1.5_b_0.75.json",
+    "outputs/presentation/preprocessing_ablation_dev_k1_1.0_b_0.5.json", "outputs/presentation/figures",
 ]
 SKIP = ("tests/", "deploy/", ".claude/")
 

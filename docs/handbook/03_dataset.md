@@ -9,7 +9,7 @@ Thakur et al., 2021) repackaged it, with 17 other datasets, in one standard form
 use.
 
 - Official archive: `https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/fiqa.zip` (18 MB)
-- Dataset card: <https://huggingface.co/datasets/BeIR/fiqa> — licence **CC BY-SA 4.0**
+- Dataset card: <https://huggingface.co/datasets/BeIR/fiqa>, licence **CC BY-SA 4.0**
 - The passages are historical, unverified forum answers. The app shows a "not financial advice" notice.
 
 Why FiQA suits an IR course project:
@@ -71,7 +71,7 @@ treated as not relevant.
 
 All values measured from the downloaded files by `python -m src.inspect_dataset` (saved in
 `outputs/dataset_summary.json`). Token counts use the project tokenizer (lowercase `\b\w+\b`, no stopword
-removal) — they are word counts, not the neural model's sub-word counts.
+removal), they are word counts, not the neural model's sub-word counts.
 
 | Statistic | Value |
 |---|---:|
@@ -86,14 +86,14 @@ removal) — they are word counts, not the neural model's sub-word counts.
 
 | Split | Questions | Judgments | Relevant per question: mean / median / min / max | Our use |
 |---|---:|---:|---|---|
-| train | 5,500 | 14,166 | 2.58 / 2 / 1 / 23 | **unused** — no model is trained |
-| dev | 500 | 1,238 | 2.48 / 2 / 1 / 20 | choosing the two fusion settings |
+| train | 5,500 | 14,166 | 2.58 / 2 / 1 / 23 | **unused**, no model is trained |
+| dev | 500 | 1,238 | 2.48 / 2 / 1 / 20 | choosing preprocessing, BM25 k1 and b, and the fusion settings |
 | test | 648 | 1,706 | 2.63 / 2 / 1 / 15 | every reported number |
 
 Things these numbers tell you:
 
 - **Questions are 12× shorter than passages.** Short queries give lexical models few words to work with.
-- **Most questions have only 1–3 relevant passages** out of 57,638. Finding them in the top 10 is a needle-in-
+- **Most questions have only 1 to 3 relevant passages** out of 57,638. Finding them in the top 10 is a needle-in-
   a-haystack problem, which is why absolute scores (nDCG@10 ≈ 0.4) look low but are normal for FiQA.
 - Every test question has at least one relevant passage, so all 648 are evaluated; none is excluded.
 
@@ -102,7 +102,7 @@ Corpus fingerprint (SHA-256 of IDs + text, recorded in every report so a changed
 
 ## 3.4 What a judged example looks like
 
-Test question **#10601**: *"Bitcoin Cost Basis Purchases"* — one relevant passage, **#568064**:
+Test question **#10601**: *"Bitcoin Cost Basis Purchases"*, one relevant passage, **#568064**:
 
 > "As long as the IRS treats bitcoin as property, then whenever you use bitcoin to buy anything you are
 > supposed to consider the capital gain or capital loss…"
@@ -120,7 +120,7 @@ can reject problems that a dictionary-based loader would silently hide.
 | `ensure_dataset(data_dir, download)` | If `data/fiqa/` exists, use it. Otherwise download and unzip the official archive (via `beir.util`). With `download=False` a missing folder is an error. A partial folder is never overwritten. |
 | `read_records(path, corpus)` | Reads a JSONL file line by line. Rejects malformed JSON, missing or non-string `_id`/`text`, **duplicate IDs** (a dict would silently keep the last one), empty question text. Null titles become `""`. Errors name the file and line number. |
 | `read_qrels(path, corpus, queries)` | Reads a qrels TSV. Requires the exact header, binary labels (0/1), known query and passage IDs, no duplicate pairs. |
-| `load_corpus(data_dir)` | **Search path**: returns only the corpus. It never reads any qrels — this is how the app's search pages are kept label-free. |
+| `load_corpus(data_dir)` | **Search path**: returns only the corpus. It never reads any qrels; this is how the app's search pages are kept label-free. |
 | `load_fiqa(split, data_dir)` | **Evaluation path**: returns `(corpus, queries_of_split, qrels_of_split)`. |
 | `load_judgments(split, corpus, data_dir)` | Questions + qrels for one split, validated against an already-loaded corpus. Used only by the Query explorer's answer key and the Dataset page. |
 

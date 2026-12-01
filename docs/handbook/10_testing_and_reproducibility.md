@@ -2,7 +2,7 @@
 
 ## 10.1 The test suite at a glance
 
-`python -m pytest -q` → **97 tests, about 12 seconds, fully offline.** No dataset download, no neural-model
+`python -m pytest -q` → **about 130 tests, about 12 seconds, fully offline.** No dataset download, no neural-model
 download: the tests use a 4-passage synthetic corpus (`tests/conftest.py`) and a **mock encoder** that turns
 text into tiny vectors by counting the words *bond* and *stock*. This makes the tests fast and deterministic
 while still exercising the real code paths (caching, sorting, fusion, evaluation, the actual Streamlit pages).
@@ -18,7 +18,9 @@ while still exercising the real code paths (caching, sorting, fusion, evaluation
 | `test_analysis.py` | 5 | Randomization test (identical → p = 1, clear difference → p < 0.001, deterministic seed); wins/ties/losses; overlap matrix by hand; headline gains; **tuning runs on dev and refuses a test report** |
 | `test_report_service.py` | 13 (+ parametrised) | Dashboard data layer: invalid reports rejected; only successful models reach tables (failed/skipped are never shown as zero); tables have the right shape and values; provenance exposed |
 | `test_search_service.py` | 4 | Live search wrapper; hybrid breakdown; **HTML escaping** of passages (no `<script>` injection), highlighting only content words, `$` neutralised; agreement ordering |
-| `test_ui.py` | 4 | The **real Streamlit app** driven by Streamlit's `AppTest`: search with one model, cache reuse (a model is built once), empty question refused, **editing the question re-runs the search and the results name the new question** (regression test for the stale-results bug), hybrid reuses cached components, comparison and agreement table, Overview/Methods/Dataset pages, dashboard before and after a report exists, Query explorer with the answer key, smoke runs flagged |
+| `test_bm25_engine.py` | 9 (+ parametrised) | The inverted-index BM25 gives **bit-identical** scores and rankings to `rank_bm25` for several k1/b/epsilon settings and repeated query terms; b = 1 gives 0 instead of NaN for empty passages; `set_parameters` equals a fresh index; term contributions add up; the epsilon IDF floor; empty, punctuation-only, unknown, very long, numeric and abbreviation queries; invalid settings rejected |
+| `test_presentation_support.py` | 8 | Holm and bootstrap by hand; TF-IDF and weighted-fusion explanations add up to the scores; preprocessing stages; documents and queries share preprocessing; the provenance table follows `config.py`; `config.py` equals the saved dev selection when the experiment files are present |
+| `test_ui.py` | 6 | The **real Streamlit app** driven by Streamlit's `AppTest`: search with one model, cache reuse (a model is built once), empty question refused, **editing the question re-runs the search and the results name the new question** (regression test for the stale-results bug), hybrid reuses cached components, comparison and agreement table, Overview/Methods/Dataset pages, dashboard before and after a report exists, Query explorer with the answer key, smoke runs flagged, "Why this result?" panels for TF-IDF, BM25 and Weighted, judged-question markers, all 16 Presentation sections without experiment files, and a demo button that opens Compare models and returns to the same section |
 
 ## 10.2 How the offline trick works
 
@@ -47,21 +49,36 @@ while still exercising the real code paths (caching, sorting, fusion, evaluation
 
 ### Verified reproduction
 
+Presentation branch:
+
+- The inverted-index BM25 gives bit-identical score vectors to `rank_bm25` on all 1,148 dev and test questions
+  (`outputs/presentation/bm25_equivalence.json`).
+- The preprocessing ablation at the original settings reproduces the original dev numbers exactly (TF-IDF
+  0.1783, BM25 0.2284), and the live hybrid RRF on dev (0.4015) equals the offline tuning value.
+- For every demo question, the live app returns the same top 10 as the saved final test
+  rankings (TF-IDF, BM25 and RRF scores identical; Dense and Weighted scores within 1e-6, float32 rounding from
+  the thread settings), and every score explanation adds up to the displayed score.
+- All Presentation sections and app pages were rendered with Streamlit's `AppTest` against the real artifacts:
+  no exceptions and no error messages.
+
+Original project:
+
 - Re-running the full evaluation reproduced the earlier run: TF-IDF and BM25 rankings **identical**; Dense
   metrics **identical**, with 2 of 648 questions swapping two near-tied passages lower in the top 100 because
   of float32 rounding (largest score difference 2.4 × 10⁻⁷).
 - Re-fusing the saved test rankings offline reproduced both live hybrids exactly (0 / 648 mismatches).
-- A clean copy of the repository with a fresh virtual environment and the artifact bundle passed all 97 tests,
+- A clean copy of the repository with a fresh virtual environment and the artifact bundle passed all tests (97 at the time),
   reused the shipped embedding cache, and served the app.
-- The Docker image (Hugging Face configuration) served all seven pages with 1.15 GB of memory and reused the
+- The Docker image (Hugging Face configuration) served all seven pages of the original version with 1.15 GB of memory and reused the
   cache.
 - The app was checked in a real browser (Chrome, operating system in dark mode): no exceptions, no console
   errors, on every page and dashboard tab.
 
 ## 10.4 Known sources of variation
 
-- **Latency** depends on CPU load and thread settings (Dense measured 17 ms in the final run, 72 ms in an
-  earlier run made while another job used the CPU). Compare models within one run.
+- **Latency** depends on CPU load and thread settings. Without thread limits, PyTorch and OpenBLAS compete
+  for cores and a Dense query took about 90 ms instead of about 20 ms; `src/runtime.py` now sets the limits in
+  the app, the benchmark and the experiments. Compare models within one run.
 - **Dense scores** can differ in the last float32 digit across CPUs or BLAS libraries; metrics are unaffected in
   practice.
 - **Different library versions** (especially sentence-transformers) change the cache key, so the corpus would be

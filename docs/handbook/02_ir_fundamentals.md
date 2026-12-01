@@ -3,6 +3,11 @@
 This chapter builds the theory from zero, using the project's own data for every example. If you understand
 this chapter, you can explain every design choice in FinSearch.
 
+The worked examples here were computed with the **original** settings (lowercase word tokens, no stopword removal
+or stemming, BM25 k1 = 1.5, b = 0.75), because they keep every word visible. The final configuration also
+removes stopwords and stems words, and uses k1 = 1.0, b = 0.5 (Chapter 7). The "Why this result?" panel in the
+app's Search page shows the same kind of breakdown for the final configuration.
+
 ## 2.1 The vocabulary of IR
 
 | Term | Meaning in FinSearch |
@@ -64,8 +69,11 @@ sensex   → [(137184, 1), (144261, 1), (310032, 1), (79270, 1)]                
 ```
 
 A query only touches the postings of its own words, so most passages are never examined. In FinSearch, the
-TF-IDF "index" is a sparse matrix (passages × vocabulary) that plays the same role; the BM25 library stores
-per-passage term counts.
+TF-IDF "index" is a sparse matrix (passages × vocabulary) that plays the same role. BM25 uses a real inverted
+index (`InvertedBM25` in `src/base_models/bm25.py`): for each query term it adds a contribution only for the
+passages in that term's postings list. The original version used the `rank_bm25` library, which keeps
+per-passage term counts and checks every passage for every query term; the inverted index gives identical scores
+about 46 times faster (about 2 ms instead of about 106 ms per question).
 
 ## 2.4 The vector space model and TF-IDF
 
@@ -110,9 +118,9 @@ After L2 normalisation:
 
 | Weight in… | early | mortgage | the | others |
 |---|---:|---:|---:|---|
-| query | 0.796 | 0.605 | – | – |
+| query | 0.796 | 0.605 |, |, |
 | d1 | 0.505 | 0.384 | 0.298 | pay 0.505, off 0.505 |
-| d3 | – | 0.406 | 0.315 | and 0.534, money 0.406, rates 0.534 |
+| d3 |, | 0.406 | 0.315 | and 0.534, money 0.406, rates 0.534 |
 
 Scores (dot product over shared words):
 
@@ -125,8 +133,8 @@ Ranking: d1 > d3 > d2. Note that *early* (rarer) contributes more than *mortgage
 ### The weaknesses of TF-IDF (seen in the real app)
 
 For the real query *"What is Sensex?"*: *sensex* has idf 10.35 (only 4 passages contain it), *what* 2.30,
-*is* 1.30. The three passages that mention Sensex rank 1–3. But rank 4 is the passage **"So: What you do:"**
-— it shares only the word *what*, yet scores 0.121 because it is just 4 tokens long, so after normalisation
+*is* 1.30. The three passages that mention Sensex rank 1 to 3. But rank 4 is the passage **"So: What you do:"**
+, it shares only the word *what*, yet scores 0.121 because it is just 4 tokens long, so after normalisation
 *what* is a quarter of the whole passage. Three classic flaws:
 
 1. **No term-frequency saturation:** repeating a word keeps adding score linearly.
@@ -147,18 +155,18 @@ $$\mathrm{BM25}(q,d) = \sum_{t \in q} \mathrm{IDF}(t)\cdot
 
 | Symbol | Meaning | FinSearch value |
 |---|---|---|
-| tf<sub>t,d</sub> | how often term *t* occurs in passage *d* | – |
-| \|d\| | passage length in tokens | – |
+| tf<sub>t,d</sub> | how often term *t* occurs in passage *d* |, |
+| \|d\| | passage length in tokens |, |
 | avgdl | average passage length | 138.48 |
 | k<sub>1</sub> | **term-frequency saturation**: how fast extra repetitions stop helping | 1.5 |
 | b | **length normalisation**: 0 = ignore length, 1 = fully normalise | 0.75 |
-| IDF(t) | `log((N − df + 0.5) / (df + 0.5))`, as implemented by `rank_bm25` | – |
+| IDF(t) | `log((N − df + 0.5) / (df + 0.5))`, as implemented by `rank_bm25` |, |
 
 Why the fraction is clever:
 
-- With tf = 1, 2, 4, 8, the term part grows as roughly 1.0, 1.4, 1.8, 2.1 (for an average-length passage) — it
+- With tf = 1, 2, 4, 8, the term part grows as roughly 1.0, 1.4, 1.8, 2.1 (for an average-length passage), it
   **saturates** towards k<sub>1</sub> + 1 = 2.5. Repetition helps, but with diminishing returns.
-- A passage longer than average gets a larger denominator, so each occurrence counts a bit less — a long
+- A passage longer than average gets a larger denominator, so each occurrence counts a bit less, a long
   passage has more chances to contain a word by accident.
 
 **The IDF floor quirk.** For a word in more than half of all passages, `log((N − df + 0.5)/(df + 0.5))` is
@@ -227,7 +235,7 @@ question is a passage about Amazon voice assistants, because it matched the word
 | Needs training? | no (only corpus statistics) | pretrained neural network |
 
 In FinSearch, BM25 and Dense share on average only about **10% of their top-10 results** (Jaccard 0.095).
-They find *different* passages — which is exactly the condition under which combining them can help.
+They find *different* passages, which is exactly the condition under which combining them can help.
 
 ## 2.8 Fusion: combining two rankings
 
@@ -252,8 +260,8 @@ Rescale each list's scores to [0, 1] with **min-max normalisation** per query, t
 $$\hat s(d) = \frac{s(d) - \min s}{\max s - \min s}, \qquad
 \mathrm{score}(d) = \alpha\,\hat s_{\mathrm{BM25}}(d) + (1-\alpha)\,\hat s_{\mathrm{Dense}}(d)$$
 
-α is the lexical share. α = 0 is pure Dense; α = 1 is pure BM25. In FinSearch α = 0.3 was chosen on the dev
-split. This lets a weaker but complementary model contribute in proportion — and it is the best model in the
+α is the lexical share. α = 0 is pure Dense; α = 1 is pure BM25. In FinSearch α = 0.4 was chosen on the dev
+split (0.3 in the original version). This lets a weaker but complementary model contribute in proportion, and it is the best model in the
 project. Chapter 5 explains both in full detail.
 
 ## 2.9 How do we know which model is better? (evaluation in brief)
@@ -277,7 +285,7 @@ Two rules keep this honest:
 | Syllabus topic | Where it appears in FinSearch |
 |---|---|
 | Tokenization, text processing | `src/preprocessing.py` (§2.2) |
-| Inverted index, sparse representations | TF-IDF matrix, BM25 term statistics (§2.3) |
+| Inverted index, sparse representations | TF-IDF matrix, BM25 inverted index with postings (§2.3, `bm25.py`) |
 | Vector space model, TF-IDF, cosine | `TfidfRetriever` (§2.4) |
 | Probabilistic retrieval, BIM, Okapi BM25 | `BM25Retriever` (§2.5) |
 | Embeddings, neural retrieval | `DenseRetriever` (§2.6) |
@@ -285,4 +293,8 @@ Two rules keep this honest:
 | Test collections and relevance judgments | FiQA qrels (Chapter 3) |
 | Precision, Recall, F-measure, MRR, MAP, nDCG | `src/evaluation/metrics.py` (Chapter 6) |
 | Statistical significance in IR evaluation | `src/evaluation/analysis.py` (Chapter 6) |
-| Efficiency: indexing vs query time | timing in every report (Chapter 7) |
+| Efficiency: indexing vs query time | timing in every report, warmed-up latency benchmark (Chapter 7) |
+| Hyperparameter tuning on a dev split | preprocessing ablation, BM25 grid, fusion sweep (Chapter 7) |
+
+Not implemented: Boolean retrieval, index compression, PageRank and link analysis, relevance feedback, query
+expansion, learning to rank, retrieval-augmented generation.

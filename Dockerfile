@@ -25,6 +25,7 @@ RUN python -c "from config import DEFAULTS as D; from sentence_transformers impo
 COPY .cache/embeddings ./.cache/embeddings
 COPY outputs/baseline_eval.json outputs/fusion_tuning_dev.json outputs/dataset_summary.json ./outputs/
 COPY outputs/figures ./outputs/figures
+COPY outputs/presentation ./outputs/presentation
 
 # Hugging Face Spaces runs containers as uid 1000; keep the app tree readable and writable for it.
 RUN chmod -R a+rwX /app

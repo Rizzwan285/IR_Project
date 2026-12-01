@@ -15,8 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import streamlit as st
 from config import DATA_DIR
+from src.runtime import configure_threads
 from src.ui import resources, theme
 from src.ui.views import compare, dashboard, dataset, explorer, methods, overview, presentation, search
+
+configure_threads()  # see src/runtime.py: avoids slow Dense queries from competing thread pools
 
 PAGES = {
     "Overview": overview.render,

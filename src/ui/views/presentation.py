@@ -43,7 +43,9 @@ class Context:
 
 
 def slide(number, title, lead=None):
-    theme.html_block(f'<div class="fs-slide-kicker">Section {number}</div><div class="fs-slide-title">{theme.esc(title)}</div>'
+    name = SECTIONS[number - 1][0]
+    theme.html_block(f'<div class="fs-slide-kicker">Section {number} · {theme.esc(name)}</div>'
+                     f'<div class="fs-slide-title">{theme.esc(title)}</div>'
                      + (f'<div class="fs-slide-lead">{lead}</div>' if lead else ""))
 
 
@@ -304,7 +306,7 @@ def s_dense(ctx):
 
 def s_rrf(ctx):
     k = DEFAULTS.rrf_k
-    slide(8, "Hybrid: Reciprocal Rank Fusion", "BM25 and Dense find different passages. RRF combines their "
+    slide(8, "Reciprocal Rank Fusion", "BM25 and Dense find different passages. RRF combines their "
                                                "ranked lists using only positions, never raw scores.")
     st.latex(rf"\mathrm{{RRF}}(d)=\frac{{1}}{{k+\mathrm{{rank}}_{{\mathrm{{BM25}}}}(d)}}+\frac{{1}}{{k+\mathrm{{rank}}_{{\mathrm{{Dense}}}}(d)}},\qquad k={k}")
     bm25, dense = ["D3", "D1", "D5", "D2"], ["D1", "D4", "D2", "D6"]
@@ -341,7 +343,7 @@ def s_rrf(ctx):
 
 def s_weighted(ctx):
     a = DEFAULTS.hybrid_alpha
-    slide(9, "Hybrid: Weighted Score Fusion", "BM25 scores are unbounded (here up to about 30); cosine scores lie "
+    slide(9, "Weighted Score Fusion", "BM25 scores are unbounded (here up to about 30); cosine scores lie "
                                               "between -1 and 1. They cannot be added directly, so each list is "
                                               "first rescaled to 0..1.")
     st.latex(rf"\hat s(d)=\frac{{s(d)-\min s}}{{\max s-\min s}},\qquad \mathrm{{score}}(d)={a}\,\hat s_{{\mathrm{{BM25}}}}(d)+{1 - a:.1f}\,\hat s_{{\mathrm{{Dense}}}}(d)")
@@ -394,7 +396,7 @@ def s_weighted(ctx):
 
 
 def s_comparison(ctx):
-    slide(10, "Comparing the five methods", "Then a live demonstration on real test questions.")
+    slide(10, "Five methods side by side", "Then a live demonstration on real test questions.")
     st.dataframe(pd.DataFrame([
         {"Method": "TF-IDF", "Principle": "vector space model", "Relevance from": "shared words weighted by rarity",
          "Strength": "simple, fast, transparent", "Limitation": "no synonyms; repetition unbounded"},
@@ -423,6 +425,9 @@ def s_comparison(ctx):
             theme.query_banner(row["text"], model_scores(row))
             demo_button("Open in Compare models", "Compare models", row["text"], ("bm25", "dense", "hybrid_weighted"),
                         key=f"demo_{key}")
+            if key == "hybrid":
+                demo_button("Explain the top result in Search", "Search", row["text"], ("hybrid_weighted",),
+                            key="demo_explain")
 
 
 def s_metrics(ctx):
@@ -475,9 +480,9 @@ def s_method(ctx):
 def s_results(ctx):
     report = ctx.report()
     if report is None:
-        slide(13, "Results")
+        slide(13, "Final results")
         return missing("The final test report", "python -m src.evaluation.run_baselines --split test --output-dir outputs/presentation")
-    slide(13, "Results", f"{report['split'].capitalize()} split, {report['evaluated_queries']} questions, all "
+    slide(13, "Final results", f"{report['split'].capitalize()} split, {report['evaluated_queries']} questions, all "
                          f"{report['documents']:,} passages.")
     head = reports.headline(report)
     analysis = ctx.artifact("analysis_test.json")
@@ -590,7 +595,14 @@ def s_conclusion(ctx):
                       "on FiQA, because questions and answers often use different words.",
                       f"Combining BM25 with Dense helps: Weighted {s['hybrid_weighted']:.3f}, RRF {s['hybrid_rrf']:.3f}.",
                       "Tuning on dev helped BM25 mostly through preprocessing; k1 and b changed little."]
-        items += ["The inverted index made BM25 about 100 times faster with identical scores.",
+        latency = ctx.artifact("latency_test.json")
+        lat = (latency or {}).get("models", {})
+        if "bm25" in lat and "bm25_rank_bm25" in lat:
+            items.append(f"The inverted index made BM25 about {lat['bm25_rank_bm25']['mean_ms'] / lat['bm25']['mean_ms']:.0f} "
+                         "times faster than rank_bm25, with identical scores.")
+        else:
+            items.append("The inverted index gives BM25 scores identical to rank_bm25, much faster.")
+        items += [
                   "Per question, every model still has clear wins and losses."]
         bullets(items)
     with right:

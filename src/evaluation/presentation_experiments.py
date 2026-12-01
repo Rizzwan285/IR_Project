@@ -319,9 +319,11 @@ def latency(args):
     corpus, queries, _ = load_fiqa("test", args.data_dir, download=False)
     texts = list(queries.values())
     out = {"created_at_utc": now(), "queries": len(texts), "repeats": args.repeats, "warmup_queries": args.warmup,
-           "k": 100, "environment": environment(), "settings": asdict(DEFAULTS), "models": {}, "one_time": {}}
+           "k": 100, "environment": environment(), "settings": asdict(DEFAULTS), "models": {}, "one_time": {},
+           "load_average_before": list(__import__("os").getloadavg()) if hasattr(__import__("os"), "getloadavg") else None}
     import torch
     out["torch_threads"] = torch.get_num_threads()
+    out["thread_limits"] = args.threads
     start = time.perf_counter()
     from sentence_transformers import SentenceTransformer
     model = SentenceTransformer(DEFAULTS.dense_model, revision=DEFAULTS.dense_revision, device=DEFAULTS.device)
@@ -358,11 +360,14 @@ def latency(args):
                                "queries": len(subset), "repeats": repeats}
         print(f"{name:18} mean {np.mean(values):7.2f} ms  median {np.median(values):7.2f}  p95 "
               f"{np.percentile(values, 95):7.2f}  (n={len(values)})")
-    out["definition"] = ("perf_counter wall time of retriever.retrieve(query, 100) in one process after warmup; "
+    out["definition"] = ("perf_counter wall time of retriever.retrieve(query, 100) in one process after warmup, with "
+                         "BLAS limited to 1 thread and PyTorch to at most 4 (src/runtime.py); "
                          "includes preprocessing, dense query encoding, exact scoring, sorting and, for hybrids, "
                          "both component searches and fusion. Index building and model loading are reported "
                          "separately under one_time. bm25_rank_bm25 is the original library path, timed once on a "
                          "subset because it is slow.")
+    import os
+    out["load_average_after"] = list(os.getloadavg()) if hasattr(os, "getloadavg") else None
     save("latency_test.json", out)
 
 
@@ -380,6 +385,8 @@ def main(argv=None):
     parser.add_argument("--reference-queries", type=int, default=100)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    from src.runtime import configure_threads
+    args.threads = configure_threads()
     if args.step == "analysis":
         from .presentation_analysis import main as analysis_main
         return analysis_main()

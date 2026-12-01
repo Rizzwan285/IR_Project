@@ -39,23 +39,33 @@ python scripts/artifacts.py unpack finsearch-artifacts.zip
 ```bash
 # 1. Download and validate the dataset, write its statistics
 python -m src.inspect_dataset
+python -m nltk.downloader wordnet omw-1.4          # only needed for the lemmatization ablation
 
-# 2. DEV split: rankings for tuning (the first Dense run encodes the corpus: ~40 min on CPU, then cached)
-OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=4 \
-python -m src.evaluation.run_baselines --split dev --models tfidf bm25 dense --output-dir outputs/dev
+# 2. DEV experiments (the first Dense run encodes the corpus: ~40 min on CPU, then cached)
+python -m src.evaluation.presentation_experiments equivalence    # inverted BM25 == rank_bm25
+python -m src.evaluation.presentation_experiments ablation       # preprocessing at k1 = 1.5, b = 0.75
+python -m src.evaluation.presentation_experiments bm25-grid --preprocessing stopwords+stemming
+python -m src.evaluation.presentation_experiments ablation --k1 1.0 --b 0.5     # robustness check
+python -m src.evaluation.presentation_experiments fusion --preprocessing stopwords+stemming --k1 1.0 --b 0.5
+#    The chosen values are printed and saved in outputs/presentation/*.json. If they differ from config.py
+#    (e.g. another encoder), copy them into config.py BEFORE step 3. A test checks that they agree.
 
-# 3. Sweep the fusion settings on dev → prints and saves the chosen values
-python -m src.evaluation.tune_fusion
-#    expected: Chosen on dev: {'rrf_k': 5, 'hybrid_alpha': 0.3}
-#    If different (e.g. another encoder), copy them into config.py (rrf_k, hybrid_alpha) BEFORE step 4.
+# 3. Final configuration: dev (for the record) and test (follow-up evaluation)
+python -m src.evaluation.run_baselines --split dev  --output-dir outputs/presentation/dev
+python -m src.evaluation.run_baselines --split test --output-dir outputs/presentation
 
-# 4. TEST split: all five models, once (~8 min with cached embeddings)
-OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=4 \
-python -m src.evaluation.run_baselines --split test --k-values 1 3 5 10 20 100
+# 4. Latency benchmark and analysis (intervals, Holm, error analysis, demo questions, illustrations)
+python -m src.evaluation.presentation_experiments latency
+python -m src.evaluation.presentation_experiments analysis
 
-# 5. Figures
-python -m src.evaluation.visualizations
+# 5. Figures (PNG/SVG for slides)
+python -m src.evaluation.visualizations --report outputs/presentation/baseline_eval.json --output-dir outputs/presentation/figures --tuning outputs/presentation/fusion_tuning_dev.json
+python -m src.evaluation.presentation_figures
 ```
+
+The original project's runs can still be reproduced with the original commands: `run_baselines --split dev
+--models tfidf bm25 dense --output-dir outputs/dev`, then `python -m src.evaluation.tune_fusion` (it uses
+`ORIGINAL_SETTINGS`), with `config.py` temporarily set back to the original values.
 
 The thread variables keep the run from oversubscribing CPU cores; they are optional. TF-IDF and BM25 results
 reproduce exactly; Dense can differ in the last float32 digit across machines (harmless; see Chapter 10).
@@ -81,6 +91,19 @@ reproduce exactly; Dense can differ in the last float32 digit across machines (h
 | `--no-download` | off | fail instead of downloading a missing dataset |
 
 Exit code is non-zero if any requested model failed (the successful ones are still saved).
+
+### `python -m src.evaluation.presentation_experiments STEP`
+
+Steps: `equivalence`, `ablation`, `bm25-grid`, `fusion`, `latency`, `analysis` (see §9.3). Options:
+`--preprocessing` (one of default, stopwords, stemming, lemmatization, stopwords+stemming,
+stopwords+lemmatization), `--k1`, `--b`, `--repeats` and `--warmup` (latency), `--limit` (equivalence on the
+first N questions). Writes JSON to `outputs/presentation/`.
+
+### `python scripts/check_demo.py`
+
+The pre-presentation check: dataset, saved results and embedding cache present; MiniLM loads without internet;
+each verified demo question still gives the expected first relevant rank for BM25, Dense and Hybrid Weighted.
+Prints OK or FAIL per line and exits non-zero on any failure. Takes under a minute.
 
 ### `python -m src.evaluation.tune_fusion`
 
@@ -108,26 +131,28 @@ Figures: `metrics_comparison`, `ndcg_at_k`, `precision_recall`, `map_mrr`, `qual
 
 ### `python scripts/artifacts.py`
 
-`check` · `pack [output.zip]` · `unpack archive.zip` — moves the git-ignored data, embedding cache and reports
+`check` · `pack [output.zip]` · `unpack archive.zip`, moves the git-ignored data, embedding cache and reports
 between machines (standard library only, works before installing anything).
 
 ### `python deploy/huggingface/deploy_space.py`
 
-`[--push USER/SPACE] [--private] [--target DIR]` — stages a Hugging Face Space folder and optionally uploads it.
+`[--push USER/SPACE] [--private] [--target DIR]`, stages a Hugging Face Space folder and optionally uploads it.
 See [DEPLOYMENT.md](../DEPLOYMENT.md).
 
 ## 9.5 Recipes for changing things
 
 ### Change BM25's k1 or b
 
-Edit `bm25_k1` / `bm25_b` in `config.py`, then re-run the evaluation. To do it properly, try values on **dev**
-first, pick the best, then evaluate test once — exactly like the fusion tuning. The hybrids use the same BM25
-settings, so re-tune α afterwards if BM25 changes a lot.
+Edit `bm25_k1` / `bm25_b` in `config.py`, then re-run the evaluation. To do it properly, use the dev grid
+(`presentation_experiments bm25-grid`), pick the best, then evaluate test. The hybrids use the same BM25
+settings, so re-run the `fusion` step afterwards. Restart the app: BM25 indexes are built in memory from
+`config.py`, so an old index is never reused.
 
 ### Turn on stopword removal or stemming
 
-Set `remove_stopwords=True` or `stemming=True` in `PreprocessingConfig` (`config.py`). This affects TF-IDF and
-BM25 only (Dense uses raw text). Lemmatization additionally needs `python -m nltk.downloader wordnet`. The
+The final configuration already removes stopwords and stems (`LEXICAL_PREPROCESSING` in `config.py`). To compare
+alternatives, run `presentation_experiments ablation`. Preprocessing affects TF-IDF and BM25 only (Dense uses raw
+text). Lemmatization additionally needs `python -m nltk.downloader wordnet`. The
 setting is recorded in every report.
 
 ### Try a different embedding model
@@ -157,7 +182,7 @@ test run.
 
 ### Re-tune the fusion
 
-Re-run §9.3 steps 2–4. Never choose α or k by looking at test numbers.
+Re-run the `fusion` step of §9.3, then step 3. Never choose α or k by looking at test numbers.
 
 ### Run a quick smoke test of the pipeline
 
@@ -206,14 +231,14 @@ Five questions, full corpus, labelled `smoke-query-subset-full-corpus`. Never pr
 }
 ```
 
-Load it with `json.load` and every table in this handbook can be recomputed — `src/ui/report_service.py` shows
+Load it with `json.load` and every table in this handbook can be recomputed, `src/ui/report_service.py` shows
 how.
 
 ## 9.7 Moving to another machine and deploying
 
-- **Another laptop:** [NEW_MACHINE_SETUP.md](../NEW_MACHINE_SETUP.md) — clone, install, unpack the
+- **Another laptop:** [NEW_MACHINE_SETUP.md](../NEW_MACHINE_SETUP.md), clone, install, unpack the
   `finsearch-artifacts.zip` bundle (made with `scripts/artifacts.py pack`).
-- **Public website:** [DEPLOYMENT.md](../DEPLOYMENT.md) — Hugging Face Spaces (free, Docker). Vercel/Netlify
+- **Public website:** [DEPLOYMENT.md](../DEPLOYMENT.md), Hugging Face Spaces (free, Docker). Vercel/Netlify
   cannot host it (serverless functions cannot keep a Python server with a websocket and 1.2 GB of models in
   memory).
 - **Docker locally:** the root `Dockerfile` builds a self-contained image (`docker build -t finsearch .` then

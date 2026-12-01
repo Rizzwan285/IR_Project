@@ -12,3 +12,6 @@ outputs/*
 !outputs/fusion_tuning_dev.json
 !outputs/dataset_summary.json
 !outputs/figures
+!outputs/presentation
+outputs/presentation/dev
+outputs/presentation/logs

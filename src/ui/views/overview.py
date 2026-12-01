@@ -15,9 +15,10 @@ PAGES = (
 
 
 def render(data_dir, output_dir):
-    theme.page_header("FinSearch", "We retrieve and rank existing answers to personal-finance questions from "
-                                   "57,638 FiQA forum passages, and compare five retrieval methods: TF-IDF, BM25, "
-                                   "Dense (MiniLM), and two hybrids that combine BM25 with Dense.")
+    theme.hero("DS5603 Information Retrieval · Course project", "FinSearch",
+               "We retrieve and rank existing answers to personal-finance questions from 57,638 FiQA forum "
+               "passages, and compare five retrieval methods: two keyword models, a neural model, and two "
+               "hybrids that combine them.")
     try:
         report = resources.report(output_dir)
     except Exception:
@@ -27,9 +28,11 @@ def render(data_dir, output_dir):
         scores = head["scores"]
         stats = [("test questions", f"{report['evaluated_queries']:,}", "judged, held out", False),
                  ("passages searched per question", f"{report['documents']:,}", "", False),
-                 (f"best {head['metric']}", f"{head['best_score']:.3f}", theme.label(head["best"]), True)]
+                 (f"best {head['metric']}", f"{head['best_score']:.3f}", theme.label(head["best"]), True,
+                  theme.color(head["best"]))]
         if "bm25" in scores and "dense" in scores:
-            stats.append(("Dense vs BM25", f"{scores['dense'] / scores['bm25'] - 1:+.0%}", head["metric"], False))
+            stats.append(("Dense vs BM25", f"{scores['dense'] / scores['bm25'] - 1:+.0%}", head["metric"], False,
+                          theme.color("dense")))
         theme.kpis(stats)
         left, right = st.columns([1.3, 1], gap="large")
         with left:

@@ -16,8 +16,12 @@ the original run in `outputs/`.
 Each model keeps one colour everywhere (app, charts, saved figures): TF-IDF blue, BM25 orange, Dense green,
 Hybrid RRF purple, Hybrid Weighted pink.
 
-The design is deliberately plain: white background, thin rules instead of shadows, no emoji or gradients,
-short captions, and details behind expanders.
+Colour always carries meaning. A navy sidebar with a five-bar logo (one bar per model) frames a white page.
+Everything that belongs to one model uses that model's colour: result columns, rank badges, score bars, the
+Methods headings, the Query explorer score tiles and Presentation sections 5 to 9. Other Presentation sections
+are grouped by colour (indigo background, gold live demo, teal evaluation, plum wrap-up), and the segmented
+progress bar shows those groups. Judged-relevant passages are always green. There are no emoji, captions are
+short, and details sit behind expanders.
 
 ## 8.2 Overview
 

@@ -68,7 +68,8 @@ def render(data_dir, output_dir):
     tabs = st.tabs(["Retrieval models", "Evaluation metrics", "Parameters"])
     with tabs[0]:
         for name, title, what, how, high, limit, formula, settings in MODELS:
-            theme.html_block(f'<div class="fs-section"><h3>{theme.dot(name)} {theme.esc(title)}</h3></div>')
+            theme.html_block(f'<div class="fs-section" style="border-left-color:{theme.color(name)}"><h3>{theme.dot(name)} '
+                             f'{theme.esc(title)}</h3></div>')
             left, right = st.columns([1.1, 1], gap="large")
             with left:
                 st.markdown(f"**What it does.** {what}\n\n**How it decides relevance.** {how}")

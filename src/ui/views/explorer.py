@@ -101,7 +101,7 @@ def render(data_dir, output_dir):
         scores = row["per_query"][qid]
         first = round(1 / scores["MRR@100"]) if scores.get("MRR@100") else None
         where = f"first relevant at rank {first}" if first else "no relevant passage in top 100"
-        stats.append((theme.label(name), f"{scores[METRIC]:.3f}", f"{METRIC}, {where}", False))
+        stats.append((theme.label(name), f"{scores[METRIC]:.3f}", f"{METRIC}, {where}", False, theme.color(name)))
     theme.kpis(stats)
 
     columns = st.columns(len(names), gap="medium")

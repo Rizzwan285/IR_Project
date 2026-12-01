@@ -10,7 +10,7 @@ import pandas as pd
 from src.ui.theme import MODEL_COLORS
 
 FONT = '"Source Sans", "Source Sans Pro", sans-serif'
-INK, MUTED, GRID, DOMAIN = "#13293D", "#556B7D", "#E7EDF2", "#C9D4DC"
+INK, MUTED, GRID, DOMAIN = "#18213A", "#56617A", "#E9ECF4", "#C8CEDD"
 
 
 def style(chart, height=320):
@@ -182,14 +182,14 @@ def param_heatmap(frame, x, y, value, *, chosen=None, original=None, height=300,
         x=alt.X(f"{x}_s:O", sort=[str(v) for v in xs], title=x, axis=alt.Axis(labelAngle=0)),
         y=alt.Y(f"{y}_s:O", sort=[str(v) for v in reversed(ys)], title=y))
     cells = base.mark_rect(stroke="white", strokeWidth=1.5).encode(
-        color=alt.Color(f"{value}:Q", scale=alt.Scale(domain=[low, high], range=["#F2F5F8", "#1F5F8B"]),
+        color=alt.Color(f"{value}:Q", scale=alt.Scale(domain=[low, high], range=["#EEF0FC", "#3346C2"]),
                         legend=alt.Legend(title=f"dev {value}", orient="right", format=".3f", gradientLength=160)),
         tooltip=[alt.Tooltip(f"{x}:Q"), alt.Tooltip(f"{y}:Q"), alt.Tooltip(f"{value}:Q", format=fmt)])
     text = base.mark_text(fontSize=12).encode(
         text=alt.Text(f"{value}:Q", format=".3f"),
         color=alt.condition(alt.datum[value] > (low + high) / 2, alt.value("#FFFFFF"), alt.value(INK)))
     layers = [cells, text]
-    for point, colour, dash in ((original, "#5B6872", [4, 3]), (chosen, "#C0392B", [])):
+    for point, colour, dash in ((original, "#56617A", [4, 3]), (chosen, "#C0392B", [])):
         if point is not None:
             pick = data[(data[x] == point[0]) & (data[y] == point[1])]
             layers.append(alt.Chart(pick).mark_rect(fill=None, stroke=colour, strokeWidth=3, strokeDash=dash).encode(
@@ -257,7 +257,7 @@ def line_chart(frame, x, y, series, *, colors=None, x_title=None, y_title=None, 
     return style(chart, height)
 
 
-def simple_curve(frame, x, y, *, color="#1F5F8B", x_title=None, y_title=None, chosen=None, references=None,
+def simple_curve(frame, x, y, *, color="#3346C2", x_title=None, y_title=None, chosen=None, references=None,
                  height=280, log_x=False):
     """One tuning curve with optional reference lines (dict name -> (value, colour)) and a chosen marker."""
     bounds = [float(frame[x].min()), float(frame[x].max())]

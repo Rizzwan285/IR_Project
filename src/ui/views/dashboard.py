@@ -66,7 +66,7 @@ def _quality(report, output_dir):
     cutoff = theme.segmented("Cutoff k", ks, default=reports.default_cutoff(report), key="dash_cutoff",
                              format_func=lambda k: f"@{k}")
     table = reports.metrics_table(report, cutoff)
-    st.dataframe(table.style.format("{:.4f}").highlight_max(axis=0, props="font-weight:700; color:#1F5F8B;"),
+    st.dataframe(table.style.format("{:.4f}").highlight_max(axis=0, props="font-weight:700; color:#3346C2;"),
                  width="stretch")
     st.caption(f"Binary relevance, averaged over {report['evaluated_queries']} questions. Best value per column "
                "in blue.")
@@ -224,12 +224,12 @@ def _efficiency(report, output_dir):
                                             height=300), width="stretch")
         one = bench["one_time"]
         ref = bench["models"].get("bm25_rank_bm25")
-        theme.kpis([("TF-IDF index", f"{one['tfidf_initialization_seconds']:.1f} s", "build", False),
-                    ("BM25 index", f"{one['bm25_initialization_seconds']:.1f} s", "build", False),
-                    ("MiniLM load", f"{one['dense_model_load_seconds']:.1f} s", "model files", False),
-                    ("Dense ready", f"{one['dense_initialization_seconds']:.1f} s", "load + cached embeddings", False),
+        theme.kpis([("TF-IDF index", f"{one['tfidf_initialization_seconds']:.1f} s", "build", False, theme.color("tfidf")),
+                    ("BM25 index", f"{one['bm25_initialization_seconds']:.1f} s", "build", False, theme.color("bm25")),
+                    ("MiniLM load", f"{one['dense_model_load_seconds']:.1f} s", "model files", False, theme.color("dense")),
+                    ("Dense ready", f"{one['dense_initialization_seconds']:.1f} s", "load + cached embeddings", False, theme.color("dense")),
                     ("Embedding the corpus", f"{one['dense_corpus_encoding_minutes_original_run']} min",
-                     "one time, CPU", False)])
+                     "one time, CPU", False, theme.color("dense"))])
         if ref:
             st.caption(f"The original rank_bm25 code path takes {ref['mean_ms']:.0f} ms per query on the same "
                        f"machine (first {ref['queries']} questions); the inverted index gives identical scores in "

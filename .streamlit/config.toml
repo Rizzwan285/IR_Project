@@ -2,23 +2,24 @@
 # every custom colour in src/ui/theme.py is designed against these exact surfaces.
 [theme]
 base = "light"
-primaryColor = "#1F5F8B"
+primaryColor = "#3346C2"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F5F7"
-textColor = "#1F2A33"
-linkColor = "#1F5F8B"
-borderColor = "#DDE2E6"
+secondaryBackgroundColor = "#F3F5FA"
+textColor = "#18213A"
+linkColor = "#3346C2"
+borderColor = "#DFE3EC"
 showWidgetBorder = true
-baseRadius = "0.25rem"
+baseRadius = "0.5rem"
 font = "sans-serif"
 chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#e24d8b"]
 
+# Navy sidebar: Streamlit draws its widgets (expander, text inputs) with these colours.
 [theme.sidebar]
-backgroundColor = "#F3F5F7"
-secondaryBackgroundColor = "#E8ECEF"
-textColor = "#1F2A33"
-primaryColor = "#1F5F8B"
-borderColor = "#DDE2E6"
+backgroundColor = "#141E44"
+secondaryBackgroundColor = "#22306A"
+textColor = "#E3E8F6"
+primaryColor = "#F2B544"
+borderColor = "#34437F"
 
 [browser]
 gatherUsageStats = false

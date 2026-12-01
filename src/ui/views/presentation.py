@@ -42,11 +42,31 @@ class Context:
         return _json(str(OUTPUT_DIR / "dataset_summary.json"))
 
 
+GROUP_COLOURS = {"background": theme.PRIMARY, "demo": theme.GOLD, "evaluation": theme.TEAL, "wrap-up": theme.PLUM}
+SECTION_MODEL = {5: "tfidf", 6: "bm25", 7: "dense", 8: "hybrid_rrf", 9: "hybrid_weighted"}
+
+
+def section_colour(number):
+    """Model sections use their model's colour; the others use the colour of their group."""
+    if number in SECTION_MODEL:
+        return theme.color(SECTION_MODEL[number])
+    group = "background" if number <= 4 else "demo" if number == 10 else "evaluation" if number <= 14 else "wrap-up"
+    return GROUP_COLOURS[group]
+
+
 def slide(number, title, lead=None):
     name = SECTIONS[number - 1][0]
-    theme.html_block(f'<div class="fs-slide-kicker">Section {number} · {theme.esc(name)}</div>'
-                     f'<div class="fs-slide-title">{theme.esc(title)}</div>'
-                     + (f'<div class="fs-slide-lead">{lead}</div>' if lead else ""))
+    vars_ = theme.colour_vars(section_colour(number), 0.12)
+    theme.html_block(f'<div style="{vars_}"><div class="fs-slide-kicker">Section {number} · {theme.esc(name)}</div>'
+                     f'<div class="fs-slide-title">{theme.esc(title)}</div><div class="fs-slide-rule"></div>'
+                     + (f'<div class="fs-slide-lead">{lead}</div>' if lead else "") + "</div>")
+
+
+def progress(index):
+    """One segment per section in its colour: solid up to the current section, faint after it."""
+    cells = "".join(f'<div style="background:{section_colour(i + 1) if i <= index else theme.tint(section_colour(i + 1), 0.18)}"'
+                    f' title="{i + 1}. {theme.esc(SECTIONS[i][0])}"></div>' for i in range(len(SECTIONS)))
+    theme.html_block(f'<div class="fs-progress">{cells}</div>')
 
 
 def bullets(items):
@@ -105,13 +125,12 @@ def s_intro(ctx):
                                             "and return the best ones in order."),
              ("Why finance", "Real questions, specialist vocabulary (401k, IRA, ETF, cost basis) and a public "
                              "benchmark with relevance judgments, so results can be measured."))
-    for column, (title, body) in zip(cols, cards):
+    for column, (title, body), colour in zip(cols, cards, (theme.PRIMARY, theme.TEAL, theme.GOLD)):
         with column:
-            theme.card(title, body)
+            theme.card(title, body, colour=colour)
     st.write("")
     st.markdown("**What we investigate**: which of five retrieval methods ranks relevant passages highest, and why.")
-    theme.html_block('<div class="fs-big">' + " &nbsp; ".join(
-        f'{theme.dot(m)} {theme.label(m)}' for m in theme.MODEL_ORDER) + "</div>")
+    theme.model_chips()
 
 
 def s_dataset(ctx):
@@ -167,10 +186,10 @@ def s_preprocessing(ctx):
     stemmed = dict(zip(steps["stopwords_removed"], steps["final"]))
     theme.html_block(
         '<table style="border-collapse:collapse;width:100%">'
-        f'<tr><td style="width:14rem;color:#5B6872;padding:0.3rem 0">1. Tokenize and lowercase</td><td>{chips(steps["lowercased"])}</td></tr>'
-        f'<tr><td style="color:#5B6872;padding:0.3rem 0">2. Remove stopwords</td><td>'
+        f'<tr><td style="width:14rem;color:#56617A;padding:0.3rem 0">1. Tokenize and lowercase</td><td>{chips(steps["lowercased"])}</td></tr>'
+        f'<tr><td style="color:#56617A;padding:0.3rem 0">2. Remove stopwords</td><td>'
         f'{chips(steps["lowercased"], lambda t: "" if t in kept else "drop")}</td></tr>'
-        f'<tr><td style="color:#5B6872;padding:0.3rem 0">3. Porter stemming</td><td>'
+        f'<tr><td style="color:#56617A;padding:0.3rem 0">3. Porter stemming</td><td>'
         f'{chips(steps["final"], lambda t: "changed" if t not in stemmed else "")}</td></tr></table>')
     st.caption("Stemming cuts words to a common stem (\"contributions\" to \"contribut\"). Lemmatization, also "
                "tested, maps words to dictionary forms instead (\"contributions\" to \"contribution\"). The original "
@@ -422,7 +441,8 @@ def s_comparison(ctx):
             continue
         with column:
             st.markdown(f"**{titles[key]}**")
-            theme.query_banner(row["text"], model_scores(row))
+            winner = {"lexical": "bm25", "semantic": "dense", "hybrid": "hybrid_weighted"}.get(key)
+            theme.query_banner(row["text"], model_scores(row), colour=theme.color(winner) if winner else None)
             demo_button("Open in Compare models", "Compare models", row["text"], ("bm25", "dense", "hybrid_weighted"),
                         key=f"demo_{key}")
             if key == "hybrid":
@@ -657,7 +677,7 @@ def render(data_dir, output_dir):
     middle = _nav("top", index)
     with middle:
         st.selectbox("Section", TITLES, key="presentation_select", on_change=_picked, label_visibility="collapsed")
-    theme.html_block(f'<div class="fs-progress"><div style="width:{(index + 1) / len(SECTIONS) * 100:.1f}%"></div></div>')
+    progress(index)
     ctx = Context(data_dir, output_dir)
     try:
         SECTIONS[index][1](ctx)

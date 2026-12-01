@@ -6,7 +6,7 @@ from src.ui import charts, resources, theme
 from src.ui.search_service import highlight, query_terms
 
 ROLES = {"train": "not used (nothing is trained)", "dev": "choosing settings", "test": "reporting results"}
-SPLIT_COLORS = {"train": "#C9D1D8", "dev": "#D9A93B", "test": "#1F5F8B"}
+SPLIT_COLORS = {"train": "#C8CEDD", "dev": "#D99A1E", "test": "#3346C2"}
 
 
 def split_chart(summary, height=120):

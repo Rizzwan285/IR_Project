@@ -209,7 +209,6 @@ def s_preprocessing(ctx):
                  f"&rarr; {conf['stopwords+stemming']['bm25']['nDCG@10']:.3f}.",
                  f"Stemming shrinks the vocabulary from {conf['default']['vocabulary_size']:,} to "
                  f"{conf['stemming']['vocabulary_size']:,} terms, so \"invest\", \"investing\" and \"investment\" match.",
-                 "Caution: the stopword list also drops \"not\", \"interest\" and \"amount\".",
                  "Dense gets the raw text: its encoder was trained on natural sentences."])
 
 

@@ -6,7 +6,7 @@
 
 A clone contains only code. The app also needs the FiQA files, the dense embedding cache
 (otherwise the first Dense search re-encodes 57,638 passages: ~40 minutes on a CPU) and the saved
-benchmark reports read by the Overview, Evaluation dashboard and Query explorer. Standard library
+benchmark reports and experiment files read by the app and the Presentation page. Standard library
 only, so it works before any dependency is installed, on Linux, macOS and Windows.
 """
 import argparse
@@ -18,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = {
     "data/fiqa": "FiQA corpus, queries and judgments (downloads automatically if missing)",
     ".cache/embeddings": "Dense passage embeddings (else ~40 min CPU encoding on first Dense search)",
-    "outputs/baseline_eval.json": "Test-split benchmark of all five models (dashboard, explorer, overview)",
-    "outputs/fusion_tuning_dev.json": "Dev-split fusion sweep (dashboard tuning tab)",
+    "outputs/baseline_eval.json": "Original test-split benchmark (kept for the original vs final comparison)",
+    "outputs/fusion_tuning_dev.json": "Original dev-split fusion sweep",
+    "outputs/presentation": "Final dev experiments, final test benchmark, latency, analysis (app + presentation)",
     "outputs/dataset_summary.json": "Dataset statistics",
     "outputs/dev/baseline_eval.json": "Dev-split baseline rankings (only needed to re-run tuning)",
     "outputs/figures": "Slide-ready PNG/SVG figures",

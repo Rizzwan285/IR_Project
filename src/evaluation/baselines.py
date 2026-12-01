@@ -24,7 +24,8 @@ MODEL_NAMES = BASELINE_NAMES + HYBRID_NAMES
 HYBRID_COMPONENTS = ("bm25", "dense")
 TIMING = ("perf_counter wall time. Initialization includes model loading, index preparation or cache loading; "
           "dataset loading excluded. Query latency includes preprocessing, dense query encoding, exact scoring, "
-          "sorting and result conversion; hybrid latency includes both component retrievals and fusion; metric computation excluded. No warmup queries. Retrieval seconds is "
+          "sorting and result conversion; hybrid latency includes both component retrievals and fusion; metric computation excluded. No warmup queries "
+          "(see outputs/presentation/latency_test.json for the warmed-up, repeated benchmark). Retrieval seconds is "
           "the sum of query latencies. Models run sequentially. Cached initialization is explicitly identified.")
 
 
@@ -57,7 +58,8 @@ def model_metadata(name, settings):
         params = {"method": method, "components": list(HYBRID_COMPONENTS),
                   "candidate_k_per_component": settings.fusion_candidate_k,
                   "lexical_candidates": "BM25 hits with score > 0",
-                  "tuned_on": "dev split (outputs/fusion_tuning_dev.json), frozen before test"}
+                  "bm25": {"k1": settings.bm25_k1, "b": settings.bm25_b, "epsilon": settings.bm25_epsilon},
+                  "tuned_on": "dev split (outputs/presentation/fusion_tuning_dev.json), frozen before test"}
         params.update({"rrf_k": settings.rrf_k} if method == "rrf" else
                       {"bm25_weight_alpha": settings.hybrid_alpha, "dense_weight": round(1 - settings.hybrid_alpha, 6),
                        "normalization": "per-query min-max over each candidate list; missing = 0"})
@@ -75,7 +77,8 @@ def model_metadata(name, settings):
             "checkpoint": "sklearn.feature_extraction.text.TfidfVectorizer" if name == "tfidf" else "rank_bm25.BM25Okapi",
             "preprocessing": asdict(settings.preprocessing),
             "hyperparameters": {"norm": "l2", "smooth_idf": True, "sublinear_tf": False, "dtype": "float32"}
-            if name == "tfidf" else {"k1": settings.bm25_k1, "b": settings.bm25_b, "epsilon": settings.bm25_epsilon}}
+            if name == "tfidf" else {"k1": settings.bm25_k1, "b": settings.bm25_b, "epsilon": settings.bm25_epsilon,
+                                     "engine": "inverted index; scores identical to rank_bm25.BM25Okapi"}}
 
 
 def environment():

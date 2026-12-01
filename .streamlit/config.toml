@@ -2,23 +2,23 @@
 # every custom colour in src/ui/theme.py is designed against these exact surfaces.
 [theme]
 base = "light"
-primaryColor = "#0E7C74"
-backgroundColor = "#F6F8FA"
-secondaryBackgroundColor = "#EDF2F6"
-textColor = "#13293D"
-linkColor = "#0B6E8A"
-borderColor = "#D9E2E9"
+primaryColor = "#1F5F8B"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F5F7"
+textColor = "#1F2A33"
+linkColor = "#1F5F8B"
+borderColor = "#DDE2E6"
 showWidgetBorder = true
-baseRadius = "0.6rem"
+baseRadius = "0.25rem"
 font = "sans-serif"
 chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#e24d8b"]
 
 [theme.sidebar]
-backgroundColor = "#0C2233"
-secondaryBackgroundColor = "#17364C"
-textColor = "#DCE7EF"
-primaryColor = "#3CC5B5"
-borderColor = "#25465E"
+backgroundColor = "#F3F5F7"
+secondaryBackgroundColor = "#E8ECEF"
+textColor = "#1F2A33"
+primaryColor = "#1F5F8B"
+borderColor = "#DDE2E6"
 
 [browser]
 gatherUsageStats = false

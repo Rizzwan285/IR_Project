@@ -35,8 +35,21 @@ def test_highlight_escapes_html_and_marks_only_content_words():
     assert "<script>" not in marked and "&lt;script&gt;" in marked
     assert "<mark>Bonds</mark>" in marked and "<mark>tax</mark>" in marked
     assert "$" not in marked and "<br>" in marked
-    assert highlight("one two three four", set(), limit=9).endswith("…")
+    assert highlight("one two three four", set(), limit=9).endswith("...")
     assert term_overlap("bonds pay interest", {"bonds", "stocks"}) == 0.5
+
+
+def test_highlight_follows_the_lexical_preprocessing():
+    """With stemming, a highlighted word is exactly a word that the lexical models matched."""
+    from config import PreprocessingConfig
+    from src.preprocessing import TextPreprocessor
+    pre = TextPreprocessor(PreprocessingConfig(remove_stopwords=True, stemming=True))
+    terms = query_terms("Investing in the funds", pre)
+    assert terms == {"invest", "fund"}
+    marked = highlight("An investment fund for the investor", terms, preprocessor=pre)
+    assert "<mark>investment</mark>" in marked and "<mark>fund</mark>" in marked and "<mark>the</mark>" not in marked
+    assert term_overlap("investing fund it", terms, pre) == 1.0
+    assert term_overlap("investors fund it", terms, pre) == 0.5  # Porter: investors -> investor
 
 
 def test_agreement_orders_consensus_first(corpus):

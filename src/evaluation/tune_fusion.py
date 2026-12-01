@@ -1,4 +1,8 @@
-"""Choose hybrid fusion settings on the DEV split, never on test.
+"""Original fusion tuner (first project run): choose RRF k and alpha on the DEV split, never on test.
+
+Kept to reproduce outputs/fusion_tuning_dev.json with the original settings (default preprocessing,
+k1 = 1.5, b = 0.75, 100 candidates). The presentation branch retunes fusion together with the
+candidate depth in ``python -m src.evaluation.presentation_experiments fusion``.
 
 Reads the BM25 and dense top-100 rankings already saved by
 
@@ -13,7 +17,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from config import DEFAULTS, DATA_DIR, OUTPUT_DIR
+from config import ORIGINAL_SETTINGS as DEFAULTS, DATA_DIR, OUTPUT_DIR
 from src.base_models.hybrid import fuse
 from src.data_loader import load_fiqa
 from .metrics import evaluate_rankings

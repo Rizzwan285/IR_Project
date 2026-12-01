@@ -104,6 +104,12 @@ class HybridRetriever(BaseRetriever):
         lex_rank = {doc: (rank, score) for rank, (doc, score) in enumerate(lexical, 1)}
         sem_rank = {doc: (rank, score) for rank, (doc, score) in enumerate(semantic_hits, 1)}
         lex_norm, sem_norm = min_max(lexical), min_max(semantic_hits)
+
+        def bounds(hits):
+            values = [score for _, score in hits]
+            return (min(values), max(values)) if values else (None, None)
+
+        lex_bounds, sem_bounds = bounds(lexical), bounds(semantic_hits)
         rows = []
         for doc, fused in self._fuse(lexical_hits, semantic_hits)[:k]:
             lr, ls = lex_rank.get(doc, (None, None))
@@ -114,7 +120,14 @@ class HybridRetriever(BaseRetriever):
             else:
                 lc = self.alpha * lex_norm.get(doc, 0.0)
                 sc = (1.0 - self.alpha) * sem_norm.get(doc, 0.0)
-            rows.append({"document_id": doc, "score": fused,
+            rows.append({"document_id": doc, "score": fused, "method": self.method,
+                         "alpha": self.alpha, "rrf_k": self.rrf_k, "candidate_depth": max(self.candidate_k, k),
                          "lexical_rank": lr, "lexical_score": ls, "lexical_contribution": lc,
-                         "semantic_rank": sr, "semantic_score": ss, "semantic_contribution": sc})
+                         "lexical_normalized": lex_norm.get(doc) if lr else None,
+                         "lexical_min": lex_bounds[0], "lexical_max": lex_bounds[1],
+                         "lexical_candidates": len(lexical),
+                         "semantic_rank": sr, "semantic_score": ss, "semantic_contribution": sc,
+                         "semantic_normalized": sem_norm.get(doc) if sr else None,
+                         "semantic_min": sem_bounds[0], "semantic_max": sem_bounds[1],
+                         "semantic_candidates": len(semantic_hits)})
         return rows

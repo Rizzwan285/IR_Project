@@ -1,115 +1,96 @@
-"""How each model and metric works — the formulas actually implemented, with settings from config.py."""
+"""The five retrieval methods and six metrics, with the formulas and settings actually used."""
+import pandas as pd
 import streamlit as st
 from config import DEFAULTS
-from src.ui import theme
+from src.ui import provenance, theme
 
 MODELS = (
-    ("tfidf", "TF-IDF + cosine similarity",
-     r"w_{t,d} = \mathrm{tf}_{t,d}\cdot\Big(\ln\frac{1+N}{1+\mathrm{df}_t}+1\Big),\qquad "
+    ("tfidf", "TF-IDF",
+     "Represents the question and each passage as a vector of word weights and ranks passages by cosine similarity.",
+     "A word gets more weight when it appears often in the passage (tf) and rarely in the collection (IDF).",
+     "Sharing several rare, specific words with the question.",
+     "Only exact (stemmed) word matches count, so synonyms and paraphrases are missed.",
+     r"w_{t,d}=\mathrm{tf}_{t,d}\cdot\Big(\ln\frac{1+N}{1+\mathrm{df}_t}+1\Big),\qquad "
      r"\mathrm{score}(q,d)=\frac{\vec q\cdot\vec d}{\lVert\vec q\rVert\,\lVert\vec d\rVert}",
-     "Each passage becomes a sparse vector over the 80k-word vocabulary; rare words weigh more. The question is "
-     "vectorised the same way and passages are ranked by cosine similarity.",
-     "The fastest model here, fully transparent, no training.", "Raw term frequency is unbounded; no length normalisation "
-     "beyond the vector norm; misses synonyms and paraphrases.",
-     "scikit-learn TfidfVectorizer · smoothed IDF · L2 norm · lowercase word tokens"),
-    ("bm25", "Okapi BM25",
+     "scikit-learn TfidfVectorizer: raw tf, smoothed IDF, L2-normalized vectors"),
+    ("bm25", "BM25",
+     "A probabilistic keyword model. It rewards important words while limiting the effect of repetition and "
+     "accounting for passage length.",
+     "Each matching query word adds IDF x a saturating tf term. k1 controls saturation, b controls length "
+     "normalization.",
+     "Containing rare query words a few times, in a passage that is not unusually long.",
+     "Still keyword matching: \"clear my home loan\" cannot match a passage that only says \"prepay the mortgage\".",
      r"\mathrm{score}(q,d)=\sum_{t\in q}\mathrm{IDF}(t)\cdot\frac{\mathrm{tf}_{t,d}\,(k_1+1)}"
-     r"{\mathrm{tf}_{t,d}+k_1\big(1-b+b\,\frac{|d|}{\mathrm{avgdl}}\big)}",
-     "The probabilistic relevance framework. Repeating a word helps with diminishing returns (k₁ saturation), and "
-     "long passages are penalised for having more chances to match (b length normalisation).",
-     "Strong classic baseline; principled term weighting.", "Still purely lexical — a question about "
-     "“clearing a home loan” cannot match a passage that only says “prepay the mortgage”.",
-     f"rank_bm25 BM25Okapi · k₁ = {DEFAULTS.bm25_k1} · b = {DEFAULTS.bm25_b} · ε = {DEFAULTS.bm25_epsilon}"),
-    ("dense", "Dense retrieval (bi-encoder)",
-     r"\vec q = f_\theta(q),\;\; \vec d = f_\theta(d),\qquad \mathrm{score}(q,d)=\cos(\vec q,\vec d)"
-     r"=\frac{\vec q\cdot\vec d}{\lVert\vec q\rVert\,\lVert\vec d\rVert}",
-     "A pretrained transformer (MiniLM-L6) maps questions and passages into the same 384-dimensional space, where "
-     "closeness reflects meaning. Passage vectors are computed once and cached; search is an exact dot product "
-     "against all 57,638 vectors.",
-     "Bridges the vocabulary gap; best single model here.", "Needs a neural model and a one-off 41-minute CPU "
-     "encoding; passages beyond 256 word-pieces are truncated; less precise on exact names and numbers.",
-     f"{DEFAULTS.dense_model.split('/')[-1]} · pinned revision · L2-normalised float32 · exact (no ANN index)"),
-    ("hybrid_rrf", "Hybrid — reciprocal rank fusion",
-     r"\mathrm{RRF}(d)=\sum_{r\in\{\mathrm{BM25},\,\mathrm{Dense}\}}\frac{1}{k+\mathrm{rank}_r(d)}",
-     "Each component proposes its top-100 passages; a passage earns 1/(k + rank) from every list it appears in. "
-     "Only ranks are used, so the incompatible score scales never meet.",
-     "Simple, scale-free, no score calibration needed.", "Gives both lists an equal vote — costly when one "
-     "component is much weaker, as BM25 is on FiQA.",
-     f"top-{DEFAULTS.fusion_candidate_k} candidates per component · k = {DEFAULTS.rrf_k} (chosen on dev)"),
-    ("hybrid_weighted", "Hybrid — weighted score fusion",
-     r"\hat s_r(d)=\frac{s_r(d)-\min s_r}{\max s_r-\min s_r},\qquad "
-     r"\mathrm{score}(d)=\alpha\,\hat s_{\mathrm{BM25}}(d)+(1-\alpha)\,\hat s_{\mathrm{Dense}}(d)",
-     "Scores in each candidate list are min-max normalised to [0, 1] per question, then mixed. A passage missing "
-     "from one list gets 0 from it. α is the lexical share, chosen on the dev split.",
-     "Lets a weaker but complementary signal contribute in proportion — the best model here.",
-     "Needs tuning data for α; min-max is sensitive to outlier scores.",
-     f"top-{DEFAULTS.fusion_candidate_k} candidates per component · α = {DEFAULTS.hybrid_alpha} "
-     f"(BM25) / {1 - DEFAULTS.hybrid_alpha:.2f} (Dense), chosen on dev"),
+     r"{\mathrm{tf}_{t,d}+k_1\big(1-b+b\,\frac{|d|}{\mathrm{avgdl}}\big)},\qquad "
+     r"\mathrm{IDF}(t)=\ln\frac{N-\mathrm{df}_t+0.5}{\mathrm{df}_t+0.5}",
+     f"k1 = {DEFAULTS.bm25_k1}, b = {DEFAULTS.bm25_b} (dev grid), epsilon = {DEFAULTS.bm25_epsilon}; formula of "
+     "rank_bm25 BM25Okapi, computed with an inverted index"),
+    ("dense", "Dense retrieval (MiniLM)",
+     "A pretrained sentence encoder turns the question and each passage into a 384-number embedding; passages "
+     "are ranked by cosine similarity.",
+     "Texts with similar meaning get nearby embeddings, even when they use different words.",
+     "Expressing the same idea as the question, in any wording.",
+     "Less precise on exact names, numbers and rare terms; passages longer than 256 word pieces are truncated; "
+     "the model is not trained on our data.",
+     r"\vec q=f(q),\;\vec d=f(d),\qquad \mathrm{score}(q,d)=\cos(\vec q,\vec d)",
+     f"{DEFAULTS.dense_model.split('/')[-1]}, pinned revision, embeddings computed once and cached, exact search"),
+    ("hybrid_rrf", "Hybrid RRF",
+     "Takes the BM25 and Dense ranked lists and adds 1 / (k + rank) from each list.",
+     "Only positions matter, so the different score scales never meet.",
+     "Being near the top of both lists.",
+     "Gives both lists an equal say, even though BM25 is much weaker than Dense on FiQA.",
+     r"\mathrm{RRF}(d)=\frac{1}{k+\mathrm{rank}_{\mathrm{BM25}}(d)}+\frac{1}{k+\mathrm{rank}_{\mathrm{Dense}}(d)}",
+     f"k = {DEFAULTS.rrf_k}, top {DEFAULTS.fusion_candidate_k} candidates from each model (dev-tuned)"),
+    ("hybrid_weighted", "Hybrid Weighted",
+     "Rescales each model's scores to 0..1 for this question (min-max), then mixes them with weight alpha.",
+     "alpha x normalized BM25 + (1 - alpha) x normalized Dense.",
+     "A strong Dense score plus some keyword evidence from BM25.",
+     "alpha must be tuned, and min-max scaling depends on the best and worst candidates in each list.",
+     r"\hat s(d)=\frac{s(d)-\min s}{\max s-\min s},\qquad \mathrm{score}(d)=\alpha\,\hat s_{\mathrm{BM25}}(d)+"
+     r"(1-\alpha)\,\hat s_{\mathrm{Dense}}(d)",
+     f"alpha = {DEFAULTS.hybrid_alpha}, top {DEFAULTS.fusion_candidate_k} candidates from each model (dev-tuned)"),
 )
 
 METRICS = (
-    ("Precision@k", r"P@k=\frac{|\mathrm{Rel}\cap\mathrm{Top}_k|}{k}", "Share of the top-k that is relevant."),
-    ("Recall@k", r"R@k=\frac{|\mathrm{Rel}\cap\mathrm{Top}_k|}{|\mathrm{Rel}|}", "Share of all relevant passages found."),
-    ("F1@k", r"F_1@k=\frac{2\,P@k\cdot R@k}{P@k+R@k}", "Harmonic mean of precision and recall."),
-    ("MRR@k", r"\mathrm{RR}@k=\frac{1}{\mathrm{rank\ of\ first\ relevant}}\ (0\text{ if none in top-}k)",
-     "How early the first correct answer appears — what a user scanning results feels."),
-    ("MAP@k", r"\mathrm{AP}@k=\frac{1}{|\mathrm{Rel}|}\sum_{i\le k} P@i\cdot\mathrm{rel}_i",
-     "Precision averaged at each relevant hit; divided by all relevant passages (trec_eval map_cut)."),
-    ("nDCG@k", r"\mathrm{nDCG}@k=\frac{\sum_{i\le k}\mathrm{rel}_i/\log_2(i+1)}{\mathrm{IDCG}@k}",
-     "Rewards relevant passages near the top with a log discount; 1 = ideal order. Primary metric."),
+    ("Precision@k", r"P@k=\frac{\#\text{relevant in top }k}{k}", "Share of the top k that is relevant."),
+    ("Recall@k", r"R@k=\frac{\#\text{relevant in top }k}{\#\text{relevant}}", "Share of all relevant passages found."),
+    ("F1@k", r"F_1=\frac{2PR}{P+R}", "Balance of precision and recall."),
+    ("MRR@k", r"\mathrm{RR}=\frac{1}{\text{rank of first relevant}}", "How early the first relevant passage appears."),
+    ("MAP@k", r"\mathrm{AP}@k=\frac{1}{\#\text{relevant}}\sum_{i\le k}P@i\cdot\mathrm{rel}_i",
+     "Precision averaged at every relevant position."),
+    ("nDCG@k", r"\mathrm{nDCG}@k=\frac{\sum_{i\le k}\mathrm{rel}_i/\log_2(i+1)}{\mathrm{ideal}}",
+     "Rewards relevant passages near the top. Primary metric."),
 )
 
 
 def render(data_dir, output_dir):
-    theme.page_header(
-        "How it works", "Methods",
-        "The exact formulas and settings used in this project — three baselines spanning the IR spectrum from "
-        "vector-space to neural retrieval, and two ways of fusing lexical and semantic evidence.")
-    tabs = st.tabs([":material/model_training: Retrieval models", ":material/rule: Evaluation metrics",
-                    ":material/verified: Experimental protocol"])
+    theme.page_header("Methods", "How each model decides relevance, and where every setting comes from.")
+    tabs = st.tabs(["Retrieval models", "Evaluation metrics", "Parameters"])
     with tabs[0]:
-        for name, title, formula, what, pro, con, settings in MODELS:
-            with st.container(border=True):
-                head, body = st.columns([1, 2.2], gap="large")
-                with head:
-                    theme.model_heading(name)
-                    theme.html_block(f'<div class="fs-formula-label">Settings used</div>'
-                                     f'<div class="fs-model-note" style="font-size:.84rem">{theme.esc(settings)}</div>')
-                with body:
-                    st.markdown(f"#### {title}")
-                    st.latex(formula)
-                    st.markdown(what)
-                    theme.html_block(f'<div class="fs-pros"><div><b style="color:#137A3E">Strength</b>{theme.esc(pro)}'
-                                     f'</div><div><b style="color:#9A3412">Limitation</b>{theme.esc(con)}</div></div>')
+        for name, title, what, how, high, limit, formula, settings in MODELS:
+            theme.html_block(f'<div class="fs-section"><h3>{theme.dot(name)} {theme.esc(title)}</h3></div>')
+            left, right = st.columns([1.1, 1], gap="large")
+            with left:
+                st.markdown(f"**What it does.** {what}\n\n**How it decides relevance.** {how}")
+            with right:
+                st.markdown(f"**High score.** {high}\n\n**Main limitation.** {limit}")
+            with st.expander("Formula and settings"):
+                st.latex(formula)
+                st.caption(settings)
+        st.caption("TF-IDF and BM25 index terms after stopword removal and Porter stemming (chosen on dev). "
+                   "Dense reads the raw text, because the encoder was trained on natural sentences.")
     with tabs[1]:
-        theme.note("Binary relevance from FiQA's judgments. Every metric is computed per question and then "
-                   "macro-averaged, so each question counts equally. Precision, Recall, MAP and nDCG come from "
-                   "<code>pytrec_eval</code> (the trec_eval reference implementation); F1 and MRR are computed "
-                   "from the same ranked lists.", "info")
+        st.markdown("Every metric is computed per question with binary relevance and then averaged, so each "
+                    "question counts equally. Precision, Recall, MAP and nDCG come from pytrec_eval.")
         for row in (METRICS[:3], METRICS[3:]):
             for column, (name, formula, text) in zip(st.columns(3, gap="medium"), row):
-                with column, st.container(border=True):
+                with column:
                     st.markdown(f"**{name}**")
                     st.latex(formula)
                     st.caption(text)
     with tabs[2]:
-        left, right = st.columns(2, gap="large")
-        with left:
-            theme.card("Train / dev / test discipline",
-                       "No model is trained on FiQA. The only tuned settings — the fusion weight α and the RRF "
-                       "constant k — were selected on the <b>dev</b> split (500 questions) and frozen before the "
-                       "<b>test</b> split (648 questions) was evaluated. Every reported number is test.", icon="🧪")
-            st.write("")
-            theme.card("No label leakage",
-                       "Retrievers are constructed from the corpus text alone. Relevance judgments are loaded only "
-                       "by the evaluator and by the Query explorer's answer key — never by a model.", icon="🔒")
-        with right:
-            theme.card("Significance testing",
-                       "Differences are tested with a two-sided paired randomization (sign-flip) test on "
-                       "per-question scores, 10,000 permutations — the standard test for IR comparisons. With 10 "
-                       "model pairs, a Bonferroni threshold of p < 0.005 is also reported.", icon="⚖️")
-            st.write("")
-            theme.card("Fair cost measurement",
-                       "Models run one after another on the same CPU. Initialization (index building or cache "
-                       "loading) is timed separately from per-question latency, which includes query encoding "
-                       "for Dense and both component searches plus fusion for the hybrids.", icon="⏱️")
+        st.markdown("Library defaults, properties of the pretrained model, engineering choices, and values "
+                    "tuned on the dev split are kept apart.")
+        st.dataframe(pd.DataFrame(provenance.rows()).astype(str), hide_index=True, width="stretch")
+        st.caption("Dev (500 questions) chooses settings; test (648 questions) is only used to report the frozen "
+                   "configuration. Nothing is trained, so the 5,500 training questions are not needed.")

@@ -1,61 +1,64 @@
 """BEIR FiQA-2018: what the collection contains, measured from the loaded files."""
+import altair as alt
+import pandas as pd
 import streamlit as st
-from src.ui import resources, theme
+from src.ui import charts, resources, theme
 from src.ui.search_service import highlight, query_terms
+
+ROLES = {"train": "not used (nothing is trained)", "dev": "choosing settings", "test": "reporting results"}
+SPLIT_COLORS = {"train": "#C9D1D8", "dev": "#D9A93B", "test": "#1F5F8B"}
+
+
+def split_chart(summary, height=120):
+    rows = [{"Split": s, "Questions": i["queries"], "Role": ROLES[s]} for s, i in summary["splits"].items()
+            if i.get("status") == "available"]
+    frame = pd.DataFrame(rows)
+    order = [r["Split"] for r in rows]
+    bars = alt.Chart(frame).mark_bar(height=34).encode(
+        x=alt.X("Questions:Q", stack="zero", title="judged questions"),
+        color=alt.Color("Split:N", sort=order, scale=alt.Scale(domain=order, range=[SPLIT_COLORS[s] for s in order])),
+        order=alt.Order("Split:N", sort="descending"),
+        tooltip=["Split:N", "Questions:Q", "Role:N"])
+    return charts.style(bars, height)
 
 
 def render(data_dir, output_dir):
-    theme.page_header(
-        "The data", "BEIR FiQA-2018",
-        "FiQA-2018 task 2 pairs opinion-style personal-finance questions with answer passages from community "
-        "finance discussions. All models search one shared passage collection; the binary train / dev / test "
-        "relevance judgments are used <b>only</b> for evaluation and tuning — never as model input. "
-        "<a href='https://huggingface.co/datasets/BeIR/fiqa' target='_blank'>Dataset card</a> · "
-        "<a href='https://github.com/beir-cellar/beir' target='_blank'>BEIR benchmark</a>")
+    theme.page_header("Dataset", "FiQA-2018 from the BEIR benchmark: personal-finance questions paired with "
+                                 "answer passages from community finance forums. "
+                                 "<a href='https://github.com/beir-cellar/beir' target='_blank'>BEIR</a>")
     try:
         summary = resources.summary(data_dir)
     except Exception as exc:
-        st.error(f"Dataset unavailable — {type(exc).__name__}: {exc}")
-        st.caption("Download or inspect the collection first:")
+        st.error(f"Dataset unavailable. {type(exc).__name__}: {exc}")
         st.code("python -m src.inspect_dataset", language="bash")
         return
-    cells = st.columns(4)
-    cells[0].metric("Passages", f"{summary['documents']:,}")
-    cells[1].metric("Questions", f"{summary['total_queries']:,}")
-    cells[2].metric("Vocabulary", f"{summary['vocabulary_size']:,}")
-    cells[3].metric("Avg. passage tokens", f"{summary['average_document_tokens']:.1f}")
+    theme.kpis([("passages", f"{summary['documents']:,}", "", False),
+                ("questions", f"{summary['total_queries']:,}", "", False),
+                ("distinct words", f"{summary['vocabulary_size']:,}", "before stopwords and stemming", False),
+                ("average passage", f"{summary['average_document_tokens']:.0f} words", "", False)])
 
-    theme.section("Splits and relevance judgments",
-                  "Train is unused (nothing is trained); dev tunes the fusion settings; test produces every reported number.")
-    roles = {"train": "unused — no model is trained", "dev": "fusion tuning", "test": "all reported results"}
+    theme.section("Splits", "Each question belongs to one split. Every split searches the same passages.")
+    st.altair_chart(split_chart(summary), width="stretch")
     rows = []
     for split, info in summary["splits"].items():
         if info.get("status") != "available":
-            rows.append({"Split": split, "Role": roles.get(split, ""), "Status": info.get("status", "unknown")})
+            rows.append({"Split": split, "Used for": ROLES.get(split, ""), "Status": info.get("status", "unknown")})
             continue
         per_query = info["relevant_per_query"]
-        rows.append({"Split": split, "Role": roles.get(split, ""), "Judged queries": info["queries"],
-                     "Judgments": info["judgments"], "Relevant / query (mean)": round(per_query["mean"], 2),
-                     "Median": per_query["median"], "Min": per_query["min"], "Max": per_query["max"],
-                     "Avg. query tokens": round(info["average_query_tokens"], 2)})
+        rows.append({"Split": split, "Used for": ROLES.get(split, ""), "Questions": info["queries"],
+                     "Judgments": info["judgments"], "Relevant per question (mean)": round(per_query["mean"], 2),
+                     "Min": per_query["min"], "Max": per_query["max"],
+                     "Words per question": round(info["average_query_tokens"], 1)})
     st.dataframe(rows, width="stretch", hide_index=True)
+    st.caption("A relevance judgment says that a passage answers a question (score 1). FiQA lists only "
+               "relevant passages, so every other passage counts as not relevant, including ones nobody checked.")
 
     _example(data_dir)
 
-    theme.section("Collection quirks handled explicitly")
-    left, right = st.columns(2, gap="medium")
-    with left:
-        theme.card("Missing titles and empty passages",
-                   f"<b>{summary['empty_or_missing_titles']:,}</b> passages have no title, so results are identified "
-                   f"by passage ID rather than an invented headline. <b>{summary['empty_passages']:,}</b> passages "
-                   "have no text; they keep their IDs instead of being silently dropped.", icon="🧹")
-    with right:
-        theme.card("Strict validation",
-                   f"Duplicate document IDs: <b>{summary['duplicate_document_ids']}</b>; duplicate query IDs: "
-                   f"<b>{summary['duplicate_query_ids']}</b> — loading aborts if any appear. FiQA has no dates, "
-                   "authors or links, so none are displayed.", icon="🛡️")
-    st.caption(f"Tokenization for these statistics: {summary['tokenization']}. {summary['validation']}")
-    with st.expander("Full dataset summary (JSON)"):
+    with st.expander("Data quality notes"):
+        st.markdown(f"- All {summary['empty_or_missing_titles']:,} passages have no title, so results show "
+                    f"passage IDs.\n- {summary['empty_passages']} passages are empty. They keep their IDs and "
+                    "simply never match.\n- Loading stops on duplicate IDs or judgments; there are none.")
         st.json(summary, expanded=False)
 
 
@@ -72,9 +75,12 @@ def _example(data_dir):
             return
         qid = candidates[min(7, len(candidates) - 1)]
         doc = next(d for d, r in sorted(qrels[qid].items()) if r > 0)
-        theme.section("What a judged example looks like", f"A real {split}-split question and one passage judged relevant to it.")
-        theme.query_banner(queries[qid], f"Query #{qid} · {sum(r > 0 for r in qrels[qid].values())} relevant passage(s)")
-        text, terms = corpus[doc]["text"], query_terms(queries[qid])
-        theme.hit_card("✓", doc, highlight(text, terms, 600), badges=(("Judged relevant", "good"),), relevant=True,
-                       full_html=highlight(text, terms) if len(text) > 600 else None)
+        theme.section("What a judged example looks like", f"A real {split} question and one passage judged "
+                                                         "relevant to it.")
+        theme.query_banner(queries[qid], f"Query #{qid} · {sum(r > 0 for r in qrels[qid].values())} relevant "
+                                         "passage(s)")
+        pre = resources.lexical_preprocessor()
+        text, terms = corpus[doc]["text"], query_terms(queries[qid], pre)
+        theme.hit_card("", doc, highlight(text, terms, 600, pre), badges=(("judged relevant", "good"),),
+                       relevant=True, full_html=highlight(text, terms, None, pre) if len(text) > 600 else None)
         return

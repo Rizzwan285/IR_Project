@@ -148,20 +148,22 @@ def headline(report, cutoff=None):
 
 
 def significance_table(report, metric="nDCG@10", trials=10_000):
-    """Paired randomization tests between every pair of models, with Bonferroni flags."""
+    """Paired randomization tests between every pair of models, with Holm and Bonferroni flags."""
     rows = analysis.significance_rows(report, metric, trials)
     if not rows:
         return pd.DataFrame()
     pairs = len(rows)
+    holm = analysis.holm_adjust([r["p_value"] for r in rows])
     frame = pd.DataFrame([{
         "Comparison": f"{model_label(r['a'])} vs {model_label(r['b'])}",
         "A": model_label(r["a"]), "B": model_label(r["b"]),
-        f"A {metric}": r["mean_a"], f"B {metric}": r["mean_b"], "Δ (A − B)": r["mean_difference"],
-        "Relative Δ": (r["mean_a"] / r["mean_b"] - 1) if r["mean_b"] else None,
-        "p-value": r["p_value"], "A wins": r["a_wins"], "Ties": r["ties"], "B wins": r["b_wins"],
+        f"A {metric}": r["mean_a"], f"B {metric}": r["mean_b"], "Difference (A - B)": r["mean_difference"],
+        "Relative difference": (r["mean_a"] / r["mean_b"] - 1) if r["mean_b"] else None,
+        "p-value": r["p_value"], "Holm p": h, "A wins": r["a_wins"], "Ties": r["ties"], "B wins": r["b_wins"],
         "Significant (p < 0.05)": r["p_value"] < 0.05,
+        "Significant after Holm": h < 0.05,
         f"Bonferroni (p < {0.05 / pairs:.3g})": r["p_value"] < 0.05 / pairs,
-    } for r in rows])
+    } for r, h in zip(rows, holm)])
     return frame
 
 
@@ -200,3 +202,53 @@ def per_query_rankings(report, model, query_id, k=10):
         if row["model"] == model:
             return [(doc, float(score)) for doc, score in (row.get("rankings") or {}).get(query_id, [])[:k]]
     return []
+
+
+# ----------------------------------------------------------------------------- presentation artifacts
+def find_artifact(output_dir, filename, fallback=None):
+    """Read a JSON experiment artifact from the report folder, else from the presentation folder."""
+    candidates = [Path(output_dir) / filename]
+    if fallback is not None:
+        candidates.append(Path(fallback) / filename)
+    for path in candidates:
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+    return None
+
+
+def bm25_grid_frame(grid, metric="nDCG@10"):
+    return pd.DataFrame([{"k1": r["k1"], "b": r["b"], metric: r["metrics"][metric]} for r in grid["grid"]])
+
+
+def ablation_frame(ablation, metric="nDCG@10"):
+    rows = []
+    for name, row in ablation["configurations"].items():
+        rows.append({"Configuration": name, "Vocabulary": row["vocabulary_size"],
+                     "Mean document tokens": row["mean_document_tokens"],
+                     **{f"TF-IDF {k}": row["tfidf"][k] for k in ("nDCG@10", "MAP@10", "Recall@100")},
+                     **{f"BM25 {k}": row["bm25"][k] for k in ("nDCG@10", "MAP@10", "Recall@100")},
+                     "BM25 index (MB)": row["bm25"]["index_megabytes"],
+                     "BM25 query (ms)": row["bm25"]["mean_query_ms"]})
+    return pd.DataFrame(rows).set_index("Configuration")
+
+
+def fusion_depth_frame(tuning, metric="nDCG@10"):
+    rows = []
+    for depth, block in tuning["depths"].items():
+        rows.append({"Candidate depth": int(depth),
+                     "Weighted alpha": block["best_weighted"]["alpha"],
+                     f"Weighted {metric}": block["best_weighted"]["metrics"][metric],
+                     "RRF k": block["best_rrf"]["rrf_k"], f"RRF {metric}": block["best_rrf"]["metrics"][metric],
+                     "Weighted Recall@10": block["best_weighted"]["metrics"]["Recall@10"],
+                     "Mean latency (ms)": tuning.get("depth_latency", {}).get(depth, {}).get("mean_ms")})
+    return pd.DataFrame(rows).set_index("Candidate depth")
+
+
+def tuning_curves(tuning, depth=None, metric="nDCG@10"):
+    """(weighted frame by alpha, rrf frame by k) for one candidate depth of the presentation sweep."""
+    if "depths" not in tuning:  # the original tuner's format
+        return fusion_curves(tuning)
+    block = tuning["depths"][str(depth or tuning["chosen"]["fusion_candidate_k"])]
+    weighted = pd.DataFrame([{"alpha": r["alpha"], metric: r["metrics"][metric]} for r in block["weighted_grid"]])
+    rrf = pd.DataFrame([{"rrf_k": r["rrf_k"], metric: r["metrics"][metric]} for r in block["rrf_grid"]])
+    return weighted, rrf

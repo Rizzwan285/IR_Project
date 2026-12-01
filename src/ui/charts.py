@@ -170,3 +170,112 @@ def win_tie_loss(frame, height=None):
                  alt.Tooltip("Count:Q", title="Questions"), alt.Tooltip("Share:Q", format=".1%")])
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=DOMAIN).encode(x="x:Q")
     return style(chart + zero, height or 34 * len(order) + 50)
+
+
+# ----------------------------------------------------------------------------- experiment charts
+def param_heatmap(frame, x, y, value, *, chosen=None, original=None, height=300, fmt=".4f"):
+    """Grid search result: one cell per (x, y) pair with its value printed; chosen cell outlined."""
+    xs, ys = sorted(frame[x].unique()), sorted(frame[y].unique())
+    data = frame.assign(**{f"{x}_s": frame[x].map(str), f"{y}_s": frame[y].map(str)})
+    low, high = float(frame[value].min()), float(frame[value].max())
+    base = alt.Chart(data).encode(
+        x=alt.X(f"{x}_s:O", sort=[str(v) for v in xs], title=x, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y(f"{y}_s:O", sort=[str(v) for v in reversed(ys)], title=y))
+    cells = base.mark_rect(stroke="white", strokeWidth=1.5).encode(
+        color=alt.Color(f"{value}:Q", scale=alt.Scale(domain=[low, high], range=["#F2F5F8", "#1F5F8B"]),
+                        legend=alt.Legend(title=f"dev {value}", orient="right", format=".3f", gradientLength=160)),
+        tooltip=[alt.Tooltip(f"{x}:Q"), alt.Tooltip(f"{y}:Q"), alt.Tooltip(f"{value}:Q", format=fmt)])
+    text = base.mark_text(fontSize=12).encode(
+        text=alt.Text(f"{value}:Q", format=".3f"),
+        color=alt.condition(alt.datum[value] > (low + high) / 2, alt.value("#FFFFFF"), alt.value(INK)))
+    layers = [cells, text]
+    for point, colour, dash in ((original, "#5B6872", [4, 3]), (chosen, "#C0392B", [])):
+        if point is not None:
+            pick = data[(data[x] == point[0]) & (data[y] == point[1])]
+            layers.append(alt.Chart(pick).mark_rect(fill=None, stroke=colour, strokeWidth=3, strokeDash=dash).encode(
+                x=alt.X(f"{x}_s:O", sort=[str(v) for v in xs]), y=alt.Y(f"{y}_s:O", sort=[str(v) for v in reversed(ys)])))
+    return style(alt.layer(*layers), height)
+
+
+def grouped_config_bars(frame, value_columns, colors, y_title, *, height=320, y_domain=None):
+    """Wide frame (index = configuration) -> grouped bars, one colour per value column."""
+    name = frame.index.name or "Configuration"
+    long = frame[value_columns].rename_axis(name).reset_index().melt(id_vars=name, var_name="Series",
+                                                                     value_name="Value")
+    chart = alt.Chart(long).mark_bar().encode(
+        x=alt.X(f"{name}:N", sort=list(frame.index), title=None, axis=alt.Axis(labelAngle=0, labelLimit=160,
+                                                                               labelExpr="split(datum.label, '+')")),
+        xOffset=alt.XOffset("Series:N", sort=value_columns),
+        y=alt.Y("Value:Q", title=y_title, scale=alt.Scale(domain=y_domain) if y_domain else alt.Undefined),
+        color=alt.Color("Series:N", sort=value_columns, scale=alt.Scale(domain=value_columns, range=colors)),
+        tooltip=[alt.Tooltip(f"{name}:N"), alt.Tooltip("Series:N"), alt.Tooltip("Value:Q", format=".4f")])
+    return style(chart, height)
+
+
+def interval_chart(rows, metric, height=None):
+    """rows: [{Model, mean, low, high}] as points with 95% interval whiskers, best at the top."""
+    frame = pd.DataFrame(rows).sort_values("mean", ascending=False)
+    order = frame["Model"].tolist()
+    base = alt.Chart(frame).encode(y=alt.Y("Model:N", sort=order, title=None,
+                                           axis=alt.Axis(labelColor=INK, labelFontSize=13, ticks=False, domain=False)))
+    rule = base.mark_rule(strokeWidth=2.5).encode(
+        x=alt.X("low:Q", title=f"{metric} with 95% bootstrap interval", scale=alt.Scale(zero=False)), x2="high:Q",
+        color=alt.Color("Model:N", scale=model_scale(order), legend=None))
+    point = base.mark_point(filled=True, size=120, color=INK).encode(
+        x="mean:Q", tooltip=[alt.Tooltip("Model:N"), alt.Tooltip("mean:Q", format=".4f"),
+                             alt.Tooltip("low:Q", format=".4f"), alt.Tooltip("high:Q", format=".4f")])
+    label = base.mark_text(align="left", dx=10, dy=-10, fontSize=11, color=MUTED).encode(
+        x="high:Q", text=alt.Text("mean:Q", format=".3f"))
+    return style(rule + point + label, height or 44 * len(frame) + 40)
+
+
+def stacked_share(frame, order, colors, x_title, height=None):
+    """frame: rows = models, columns = outcome categories (counts). Horizontal 100% stacked bars."""
+    long = frame.rename_axis("Model").reset_index().melt(id_vars="Model", var_name="Outcome", value_name="Count")
+    chart = alt.Chart(long).mark_bar(height=22).encode(
+        y=alt.Y("Model:N", sort=list(frame.index), title=None, axis=alt.Axis(labelColor=INK, ticks=False)),
+        x=alt.X("Count:Q", stack="normalize", title=x_title, axis=alt.Axis(format="%")),
+        color=alt.Color("Outcome:N", sort=order, scale=alt.Scale(domain=order, range=colors)),
+        order=alt.Order("rank:Q"),
+        tooltip=[alt.Tooltip("Model:N"), alt.Tooltip("Outcome:N"), alt.Tooltip("Count:Q")]).transform_calculate(
+        rank=" + ".join(f"(datum.Outcome == '{o}') * {i}" for i, o in enumerate(order)))
+    return style(chart, height or 36 * len(frame) + 60)
+
+
+def line_chart(frame, x, y, series, *, colors=None, x_title=None, y_title=None, height=280, log_x=False,
+               y_domain=None, dash=None):
+    """Long frame -> one line per series. Used for the illustrative BM25 and normalization curves."""
+    scale = alt.Scale(type="log") if log_x else alt.Undefined
+    names = list(dict.fromkeys(frame[series]))
+    chart = alt.Chart(frame).mark_line(strokeWidth=2.5).encode(
+        x=alt.X(f"{x}:Q", title=x_title or x, scale=scale),
+        y=alt.Y(f"{y}:Q", title=y_title or y, scale=alt.Scale(domain=y_domain) if y_domain else alt.Undefined),
+        color=alt.Color(f"{series}:N", sort=names,
+                        scale=alt.Scale(domain=names, range=colors) if colors else alt.Undefined),
+        strokeDash=alt.StrokeDash(f"{series}:N", legend=None) if dash else alt.Undefined,
+        tooltip=[alt.Tooltip(f"{series}:N"), alt.Tooltip(f"{x}:Q", format=".2f"), alt.Tooltip(f"{y}:Q", format=".3f")])
+    return style(chart, height)
+
+
+def simple_curve(frame, x, y, *, color="#1F5F8B", x_title=None, y_title=None, chosen=None, references=None,
+                 height=280, log_x=False):
+    """One tuning curve with optional reference lines (dict name -> (value, colour)) and a chosen marker."""
+    bounds = [float(frame[x].min()), float(frame[x].max())]
+    scale = alt.Scale(type="log", domain=bounds, nice=False) if log_x else alt.Scale(domain=bounds)
+    line = alt.Chart(frame).mark_line(strokeWidth=2, color=color, point=alt.OverlayMarkDef(filled=True, size=45,
+                                                                                         color=color)).encode(
+        x=alt.X(f"{x}:Q", title=x_title or x, scale=scale),
+        y=alt.Y(f"{y}:Q", title=y_title or y, scale=alt.Scale(zero=False)),
+        tooltip=[alt.Tooltip(f"{x}:Q"), alt.Tooltip(f"{y}:Q", format=".4f")])
+    layers = [line]
+    if references:
+        ref = pd.DataFrame([{"Reference": k, "Value": v[0]} for k, v in references.items()])
+        layers.insert(0, alt.Chart(ref).mark_rule(strokeWidth=1.5, strokeDash=[5, 3]).encode(
+            y="Value:Q", color=alt.Color("Reference:N", title=None, scale=alt.Scale(
+                domain=list(references), range=[v[1] for v in references.values()])),
+            tooltip=[alt.Tooltip("Reference:N"), alt.Tooltip("Value:Q", format=".4f")]))
+    if chosen is not None:
+        pick = frame[frame[x] == chosen]
+        layers.append(alt.Chart(pick).mark_point(shape="diamond", size=220, filled=True, color="#C0392B").encode(
+            x=f"{x}:Q", y=f"{y}:Q", tooltip=[alt.Tooltip(f"{x}:Q", title="selected"), alt.Tooltip(f"{y}:Q", format=".4f")]))
+    return style(alt.layer(*layers), height)

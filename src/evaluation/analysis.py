@@ -29,6 +29,35 @@ def paired_randomization_test(a, b, trials=10_000, seed=0):
     return float(diff.mean()), float(p_value)
 
 
+def holm_adjust(p_values):
+    """Holm-Bonferroni step-down adjusted p-values, in the input order.
+
+    Less conservative than plain Bonferroni while still controlling the family-wise error rate.
+    """
+    p = np.asarray(p_values, dtype=float)
+    if p.ndim != 1 or np.any((p < 0) | (p > 1)):
+        raise ValueError("p-values must be a one-dimensional list in [0, 1]")
+    order = np.argsort(p, kind="stable")
+    adjusted, running = np.empty_like(p), 0.0
+    for position, index in enumerate(order):
+        running = max(running, min(1.0, (len(p) - position) * p[index]))
+        adjusted[index] = running
+    return adjusted.tolist()
+
+
+def bootstrap_ci(values, resamples=10_000, seed=0, level=0.95):
+    """Percentile bootstrap interval for the mean of per-query scores (queries resampled with replacement)."""
+    data = np.asarray(values, dtype=float)
+    if data.ndim != 1 or data.size == 0:
+        raise ValueError("Need a nonempty one-dimensional list of per-query scores")
+    rng = np.random.default_rng(seed)
+    means = data[rng.integers(0, data.size, size=(resamples, data.size))].mean(axis=1)
+    tail = (1 - level) / 2
+    low, high = np.quantile(means, [tail, 1 - tail])
+    return {"mean": float(data.mean()), "low": float(low), "high": float(high), "level": level,
+            "resamples": resamples, "seed": seed}
+
+
 def per_query_scores(model_row, metric, query_ids):
     per_query = model_row.get("per_query") or {}
     return [per_query.get(qid, {}).get(metric, 0.0) for qid in query_ids]
